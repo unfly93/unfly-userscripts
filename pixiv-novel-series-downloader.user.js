@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Pixiv系列小说一键下载
-// @version      1.2
+// @version      1.3
 // @description  打开Pixiv系列小说页面，点击按钮自动爬取并导出为.txt，支持正序/倒序/按标题数字自动排序
 // @author       unfly
 // @match        https://www.pixiv.net/novel/series/*
@@ -15,19 +15,43 @@
 
 // ===== 配置 =====
 const CONCURRENCY = 3
+const REQUEST_DELAY = 150
+const MAX_RETRIES = 2
 
 // ===== 工具函数 =====
-function GMget(url) {
-	return new Promise((resolve, reject) => {
-		GM_xmlhttpRequest({
-			method: "GET",
-			url: url,
-			timeout: 15000,
-			onload: resolve,
-			onerror: () => reject(new Error(`网络请求失败: ${url}`)),
-			ontimeout: () => reject(new Error(`请求超时: ${url}`))
-		})
-	})
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function safeJsonParse(text) {
+	try {
+		return JSON.parse(text)
+	} catch {
+		return null
+	}
+}
+
+async function GMget(url, retries = MAX_RETRIES) {
+	for (let attempt = 0; attempt <= retries; attempt++) {
+		try {
+			const res = await new Promise((resolve, reject) => {
+				GM_xmlhttpRequest({
+					method: "GET",
+					url: url,
+					timeout: 15000,
+					onload: resolve,
+					onerror: () => reject(new Error(`网络请求失败: ${url}`)),
+					ontimeout: () => reject(new Error(`请求超时: ${url}`))
+				})
+			})
+			if (res.status === 429 && attempt < retries) {
+				await sleep(1500 * (attempt + 1))
+				continue
+			}
+			return res
+		} catch (err) {
+			if (attempt === retries) throw err
+			await sleep(1500)
+		}
+	}
 }
 
 async function mapWithConcurrency(items, limit, asyncFn) {
@@ -37,6 +61,9 @@ async function mapWithConcurrency(items, limit, asyncFn) {
 		while (cursor < items.length) {
 			const i = cursor++
 			results[i] = await asyncFn(items[i], i)
+			if (REQUEST_DELAY > 0 && cursor < items.length) {
+				await sleep(REQUEST_DELAY)
+			}
 		}
 	}
 	await Promise.all(Array.from({ length: limit }, worker))
@@ -48,33 +75,46 @@ function getSeriesID() {
 	return match ? match[1] : null
 }
 
+function cleanPixivContent(text) {
+	return text
+		.replace(/\[newpage\]/gi, "\n\n")
+		.replace(/\[chapter:([^\]]+)\]/gi, "\n$1\n")
+		.replace(/\[\[rb:([^>\]]+?)\s*>\s*[^\]]+\]\]/gi, "$1")
+		.replace(/\[\[jumpuri:([^>\]]+?)\s*>\s*[^\]]+\]\]/gi, "$1")
+		.replace(/\n{3,}/g, "\n\n")
+		.trim()
+}
+
 // ===== 数据获取（全部走 API） =====
 async function getSeriesInfo(ID) {
 	const res = await GMget(`https://www.pixiv.net/ajax/novel/series/${ID}`)
-	if (res.status != 200) {
-		throw new Error(`获取系列信息失败: ${JSON.parse(res.responseText).message}`)
+	const data = safeJsonParse(res.responseText)
+	if (res.status !== 200 || !data || !data.body) {
+		throw new Error(`获取系列信息失败 (HTTP ${res.status}): ${data?.message || '响应异常'}`)
 	}
-	return JSON.parse(res.responseText).body
+	return data.body
 }
 
 async function getCharpterList(ID) {
 	const res = await GMget(`https://www.pixiv.net/ajax/novel/series/${ID}/content_titles`)
-	if (res.status != 200) {
-		throw new Error(`获取章节列表失败: ${JSON.parse(res.responseText).message}`)
+	const data = safeJsonParse(res.responseText)
+	if (res.status !== 200 || !data || !data.body) {
+		throw new Error(`获取章节列表失败 (HTTP ${res.status}): ${data?.message || '响应异常'}`)
 	}
-	return JSON.parse(res.responseText).body
+	return data.body
 }
 
 async function getCharpterContent(charpter) {
 	const res = await GMget(`https://www.pixiv.net/ajax/novel/${charpter.id}`)
-	if (res.status != 200) {
-		throw new Error(`请求章节 ${charpter.id} 失败: ${res.status}`)
+	const data = safeJsonParse(res.responseText)
+	if (res.status !== 200 || !data) {
+		throw new Error(`请求章节 ${charpter.id} 失败 (HTTP ${res.status})`)
 	}
-	const body = JSON.parse(res.responseText).body
+	const body = data.body
 	if (!body || !body.content) {
 		throw new Error(`章节 ${charpter.id} 无内容（可能无权限或已删除）`)
 	}
-	return charpter.title + "\n" + body.content
+	return charpter.title + "\n" + cleanPixivContent(body.content)
 }
 
 // ===== 自动排序 =====
@@ -82,22 +122,23 @@ async function getCharpterContent(charpter) {
 //   rank: 分组。0 = 无编号（序章/番外，排最前），1 = 有编号（按 num 数值排），2 = 完全识别不出（兜底放最后）
 // 排序优先级：rank 小的在前；同 rank 时按 num 升序；num 相同按原标题字典序
 function sortKey(title) {
+	const normalized = title.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
 	let m
 
-	// ① 开头数字： "1 xxx" / "01 xxx"
-	m = title.match(/^\s*(\d+)\s/)
+	// ① 开头数字： "1 xxx" / "01. xxx" / "1、xxx" / "#1 xxx"
+	m = normalized.match(/^\s*#?(\d+)(?:[\s.、:：\-]|$)/)
 	if (m) return { rank: 1, num: parseInt(m[1], 10) }
 
-	// ② 第N章/话/卷： "第3章" / "第 12 话"
-	m = title.match(/第\s*(\d+)\s*[话章节卷]/)
+	// ② 第N章/话/卷/回： "第3章" / "第 12 话"
+	m = normalized.match(/第\s*(\d+)\s*[话章节卷回]/)
 	if (m) return { rank: 1, num: parseInt(m[1], 10) }
 
-	// ③ Ep.N / ep N
-	m = title.match(/Ep\.?\s*(\d+)/i)
+	// ③ Ep.N / ep N / #N
+	m = normalized.match(/(?:Ep\.?|#)\s*(\d+)/i)
 	if (m) return { rank: 1, num: parseInt(m[1], 10) }
 
 	// ④ 无编号（序章/番外/前言/序/外传/特典等）：归为最前分组
-	if (/序|前章|前言|序盘|外传|番外|特典|prologue|prolog|introduction/i.test(title)) {
+	if (/序|前章|前言|序盘|外传|番外|特典|prologue|prolog|introduction/i.test(normalized)) {
 		return { rank: 0, num: 0 }
 	}
 
@@ -146,11 +187,20 @@ async function runDownload(seriesID, { order = 'normal', onLog, onProgress } = {
 	onLog?.(`有权限章节：${tasks.length}，开始并发抓取（并发 ${CONCURRENCY}）...`)
 
 	let done = 0
+	let failedCount = 0
 	const contents = await mapWithConcurrency(tasks, CONCURRENCY, async ({ c }) => {
-		const text = await getCharpterContent(c)
-		done++
-		onProgress?.(done, tasks.length)
-		return text
+		try {
+			const text = await getCharpterContent(c)
+			done++
+			onProgress?.(done, tasks.length)
+			return text
+		} catch (err) {
+			failedCount++
+			done++
+			onProgress?.(done, tasks.length)
+			onLog?.(`⚠️ 跳过失败章节：${c.title} (${err.message})`)
+			return `${c.title}\n[抓取失败：${err.message}]`
+		}
 	})
 
 	const allText = contents.join("\n\n")
@@ -159,12 +209,19 @@ async function runDownload(seriesID, { order = 'normal', onLog, onProgress } = {
 	const suffixMap = { normal: `${contents.length}章`, reverse: `倒序-${contents.length}章`, auto: `自动排序-${contents.length}章` }
 	const safeName = novelName.replace(/[\\/:*?"<>|]/g, '_')
 	const filename = `${safeName}（${suffixMap[order]}）.txt`
-	GM_download(
-		URL.createObjectURL(new Blob([allText], { type: "text/plain;charset=utf-8" })),
-		filename
-	)
+	const blobUrl = URL.createObjectURL(new Blob([allText], { type: "text/plain;charset=utf-8" }))
+	const revoke = () => setTimeout(() => URL.revokeObjectURL(blobUrl), 1000)
 
-	onLog?.(`✅ 完成！共导出 ${contents.length} 章 → ${filename}`)
+	GM_download({
+		url: blobUrl,
+		name: filename,
+		onload: revoke,
+		onerror: revoke,
+		ontimeout: revoke
+	})
+
+	const failNote = failedCount > 0 ? `（其中 ${failedCount} 章抓取失败已占位）` : ''
+	onLog?.(`✅ 完成！共导出 ${contents.length} 章${failNote} → ${filename}\n（点击此日志框可关闭）`)
 }
 
 // ===== UI =====
@@ -216,6 +273,7 @@ async function runDownload(seriesID, { order = 'normal', onLog, onProgress } = {
 	document.body.appendChild(container)
 
 	const logEl = document.createElement('div')
+	logEl.title = '下载完成后点击可关闭'
 	Object.assign(logEl.style, {
 		position: 'fixed',
 		right: '20px',
@@ -233,12 +291,17 @@ async function runDownload(seriesID, { order = 'normal', onLog, onProgress } = {
 		lineHeight: '1.5',
 		display: 'none',
 		whiteSpace: 'pre-wrap',
-		wordBreak: 'break-all'
+		wordBreak: 'break-all',
+		cursor: 'pointer'
 	})
 	document.body.appendChild(logEl)
 
 	let running = false
 	let activeBtn = null
+
+	logEl.addEventListener('click', () => {
+		if (!running) logEl.style.display = 'none'
+	})
 
 	async function handleDownload(order) {
 		if (running) return
@@ -269,7 +332,7 @@ async function runDownload(seriesID, { order = 'normal', onLog, onProgress } = {
 			if (activeBtn) activeBtn.textContent = '✅ 完成'
 		} catch (err) {
 			console.error(err)
-			log('❌ ' + err.message)
+			log('❌ ' + err.message + '\n（点击此日志框可关闭）')
 			if (activeBtn) activeBtn.textContent = '❌ 失败'
 			setTimeout(() => alert('下载失败：' + err.message), 100)
 		} finally {
