@@ -9,7 +9,7 @@
 // @grant        GM_xmlhttpRequest
 // @connect      www.reddit.com
 // @license      MIT
-// @homepage     https://github.com/unfly93/unfly-userscripts
+// @homepage     https://greasyfork.org/zh-CN/scripts/594736-reddit-chinese-translation-detector
 // @supportURL   https://github.com/unfly93/unfly-userscripts/issues
 // @run-at       document-end
 // @namespace    https://greasyfork.org/users/100108
