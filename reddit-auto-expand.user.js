@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Reddit Auto Expand All
 // @namespace    https://greasyfork.org/users/reddit-auto-expand
-// @version      6.3
+// @version      6.4
 // @description  fork from https://greasyfork.org/zh-CN/scripts/571030-reddit-auto-expand-all-v6-mobile-desktop
 // @author       unfly
 // @match        https://www.reddit.com/*
@@ -10,7 +10,7 @@
 // @grant        GM_addStyle
 // @run-at       document-start
 // @license      MIT
-// @homepage     https://github.com/unfly93/unfly-userscripts
+// @homepage     https://greasyfork.org/zh-CN/scripts/611969-reddit-auto-expand-all
 // @supportURL   https://github.com/unfly93/unfly-userscripts/issues
 // ==/UserScript==
 
