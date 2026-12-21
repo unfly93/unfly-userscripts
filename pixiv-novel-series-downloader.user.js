@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         One-click download of Pixiv series novels
-// @version      1.4
-// @description  fork form https://greasyfork.org/ja/scripts/448366-pixiv%E7%B3%BB%E5%88%97%E5%B0%8F%E8%AF%B4%E8%87%AA%E5%8A%A8%E7%88%AC%E8%99%AB
+// @version      1.5
+// @description  fork form https://greasyfork.org/ja/scripts/448366-pixiv系列小说自动爬虫
 // @author       unfly
 // @match        https://www.pixiv.net/novel/series/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_download
 // @connect      pixiv.net
 // @license      MIT
+// @homepage     https://greasyfork.org/zh-CN/scripts/594737-one-click-download-of-pixiv-series-novels
 // @supportURL   https://github.com/unfly93/unfly-userscripts/issues
 // @namespace    https://greasyfork.org/users/100108
 // ==/UserScript==
