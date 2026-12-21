@@ -1,16 +1,15 @@
 // ==UserScript==
-// @name         Pixiv系列小说一键下载
-// @version      1.3
-// @description  打开Pixiv系列小说页面，点击按钮自动爬取并导出为.txt，支持正序/倒序/按标题数字自动排序
+// @name         One-click download of Pixiv series novels
+// @version      1.4
+// @description  fork form https://greasyfork.org/ja/scripts/448366-pixiv%E7%B3%BB%E5%88%97%E5%B0%8F%E8%AF%B4%E8%87%AA%E5%8A%A8%E7%88%AC%E8%99%AB
 // @author       unfly
 // @match        https://www.pixiv.net/novel/series/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_download
 // @connect      pixiv.net
 // @license      MIT
-// @homepage     https://github.com/unfly93/unfly-userscripts
 // @supportURL   https://github.com/unfly93/unfly-userscripts/issues
-// @namespace    https://greasyfork.org/users/809466
+// @namespace    https://greasyfork.org/users/100108
 // ==/UserScript==
 
 // ===== 配置 =====
