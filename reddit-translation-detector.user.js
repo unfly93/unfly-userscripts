@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Reddit Chinese Translation Detector
-// @version      1.3
+// @version      1.4
 // @description  fork from https://greasyfork.org/zh-CN/scripts/543406-reddit-chinese-translation-detector
 // @author       unfly
 // @match        https://www.reddit.com/*
@@ -13,12 +13,15 @@
 // @supportURL   https://github.com/unfly93/unfly-userscripts/issues
 // @run-at       document-end
 // @namespace    https://greasyfork.org/users/100108
+// @downloadURL  https://update.greasyfork.org/scripts/594736/Reddit%20Chinese%20Translation%20Detector.user.js
+// @updateURL    https://update.greasyfork.org/scripts/594736/Reddit%20Chinese%20Translation%20Detector.meta.js
 // ==/UserScript==
 
 (function() {
     'use strict';
     const isEnabled = true;
-    const POST_PATH_RE = /^\/r\/[^/]+\/comments\/[^/]+/;
+    const POST_PATH_RE = /^(\/r\/[^/]+\/comments\/[^/]+)/;
+    const TRIED_PREFIX = 'rcd_tried:';
     let hideTimer = null;
     let checkTimer = null;
     let activeReq = null;
@@ -38,6 +41,25 @@
             activeReq.abort();
         }
         activeReq = null;
+    }
+
+    function getPostKey(pathname) {
+        const m = pathname.match(POST_PATH_RE);
+        return m ? m[1] : null;
+    }
+
+    function hasTried(postKey) {
+        try {
+            return sessionStorage.getItem(TRIED_PREFIX + postKey) === '1';
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function markTried(postKey) {
+        try {
+            sessionStorage.setItem(TRIED_PREFIX + postKey, '1');
+        } catch (e) {}
     }
 
     function createStatusDisplay() {
@@ -63,24 +85,35 @@
         if (!isEnabled) return;
         abortActiveReq();
 
-        if (!POST_PATH_RE.test(window.location.pathname)) {
+        const postKey = getPostKey(window.location.pathname);
+        if (!postKey) {
             clearTimeout(hideTimer);
             container.style.opacity = '0';
             return;
         }
 
-        showContainer(container);
-
         const cur = window.location.href;
         const u = new URL(cur);
         if (u.searchParams.get('tl') === 'zh-hans') {
+            markTried(postKey);
             el.textContent = '已翻译';
             el.className = 'status-available';
+            showContainer(container);
+            return;
+        }
+
+        // 已尝试过跳转但被官方弹回默认页，或用户主动切回原文，不再重复跳转
+        if (hasTried(postKey)) {
+            el.textContent = '无中文版本';
+            el.className = 'status-unavailable';
+            showContainer(container);
             return;
         }
 
         el.textContent = '检测中...';
         el.className = 'status-checking';
+        showContainer(container);
+
         const transUrl = addTranslationParam(cur);
 
         activeReq = GM_xmlhttpRequest({
@@ -94,15 +127,18 @@
                     const fu = r.finalUrl || transUrl;
                     const fuo = new URL(fu);
                     const hp = fuo.searchParams.get('tl') === 'zh-hans' && r.status === 200;
-                    const pc = r.responseText;
-                    const np = fu.includes('/no_think') || pc.includes('/no_think') || pc.includes('no_think');
+                    const pc = r.responseText || '';
+                    const np = fu.includes('/no_think') || pc.includes('/no_think');
                     const ne = r.status === 0 || pc.includes('ERR_TUNNEL_CONNECTION_FAILED') || pc.includes('net::ERR_');
-                    const pp = pc.includes('shreddit-post') || pc.includes('data-testid="post-container"') || pc.includes('class="Post"') || (pc.includes('post-title') && pc.includes('Comments'));
-                    const ti = pc.includes('>Translated<') || pc.includes('翻译') || pc.includes('translated');
-                    const la = pc.includes('lang="zh"') || pc.includes('lang="zh-CN"') || pc.includes('lang="zh-Hans"');
-                    if (hp && !np && !ne && pp && (ti || la || pc.includes('tl=zh-hans'))) {
+                    const pp = pc.includes('shreddit-post') || pc.includes('data-testid="post-container"') || pc.includes('class="Post"');
+                    const hasZhLang = /<html[^>]*\blang=["']zh(?:-hans|-cn)?["']/i.test(pc);
+                    const hasTransTag = pc.includes('>Translated<') || pc.includes('data-is-translated="true"') || pc.includes('已翻译');
+
+                    if (hp && !np && !ne && pp && (hasZhLang || hasTransTag)) {
+                        markTried(postKey);
                         window.location.replace(transUrl);
                     } else {
+                        markTried(postKey);
                         el.textContent = '无中文版本';
                         el.className = 'status-unavailable';
                         showContainer(container);
