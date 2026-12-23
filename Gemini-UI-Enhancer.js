@@ -2,7 +2,7 @@
 // @name         Gemini UI Enhancer: Turn Navigator, Usage Bar & Code Collapse
 // @name:zh-CN   Gemini 界面优化：对话刻度尺、用量监控与代码折叠
 // @namespace    https://greasyfork.org/users/100108
-// @version      1.0.0
+// @version      1.0.1
 // @description  Streamlines the Gemini web UI with a resizable sidebar, conversation turn dial, daily/weekly usage monitor, auto-collapsing code blocks, response completion toast, and clutter removal.
 // @description:zh-CN  优化 Gemini 网页界面：侧栏宽度调节与精简收纳、对话刻度尺导航、日/周用量监控卡片、长代码块自动折叠、回答完成提示及冗余元素清理。
 // @author       unfly
@@ -544,52 +544,6 @@
             padding: 0 !important;
             pointer-events: none !important;
         }
-        html.gfix-in-chat div[data-chat-composer-dock] {
-            padding: 0 !important;
-            margin: 0 !important;
-            gap: 0 !important;
-        }
-        html.gfix-in-chat div[data-chat-composer-dock] > div[style*="--x-maxWidth"] {
-            --x-maxWidth: 100% !important;
-            max-width: 100% !important;
-            width: 100% !important;
-            margin: 0 !important;
-            padding: 0 !important;
-        }
-        [data-gfix-quota-banner="1"],
-        [data-gfix-quota-banner="1"] > div {
-            box-sizing: border-box !important;
-            display: flex !important;
-            flex-direction: row !important;
-            align-items: center !important;
-            justify-content: space-between !important;
-            gap: 12px !important;
-            width: 100% !important;
-            max-width: 100% !important;
-            margin: 0 !important;
-            padding: 6px 18px !important;
-            border-radius: 0 !important;
-            border: none !important;
-            background: transparent !important;
-            box-shadow: none !important;
-            white-space: nowrap !important;
-        }
-        html.gfix-in-chat [data-gfix-composer-pill="1"] {
-            border-radius: 0 !important;
-            width: 100% !important;
-            max-width: 100% !important;
-            margin: 0 !important;
-            border-left: none !important;
-            border-right: none !important;
-            border-bottom: none !important;
-            border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
-            padding-left: 18px !important;
-            padding-right: 22px !important;
-            box-shadow: none !important;
-        }
-        html.gfix-in-chat body:not(.dark-theme) [data-gfix-composer-pill="1"] {
-            border-top-color: rgba(0, 0, 0, 0.1) !important;
-        }
         #gfix-dial-wrap {
             position: fixed;
             top: 12px;
@@ -634,7 +588,7 @@
             gap: 2px;
             padding: 4px 8px 4px 2px;
             position: relative;
-            max-height: calc(100vh - 200px);
+            max-height: calc(100vh - 110px);
             overflow-y: auto;
             scrollbar-width: none;
         }
@@ -1003,14 +957,6 @@ GM_addStyle(`
             pointer-events: none !important;
         }
     `);
-    GM_addStyle(`
-html.gfix-in-chat div[data-chat-composer-dock] {
-  right: 14px !important;
-  width: auto !important;
-  max-width: calc(100% - 14px) !important;
-  box-sizing: border-box !important;
-}
-`);
 GM_addStyle(`
 [data-gfix-code-collapsed="1"] {
     max-height: var(--gfix-code-max-h, 220px) !important;
@@ -1491,6 +1437,11 @@ body:not(.dark-theme) #gfix-done-toast {
         );
         setInterval(checkResponseDoneState, 350);
     }
+GM_addStyle(`
+html.gfix-in-chat div[data-chat-composer-dock] {
+    padding-bottom: 16px !important;
+}
+`);
 function boot() {
         if (!document.body) {
             setTimeout(boot, 100);
@@ -1584,67 +1535,6 @@ function boot() {
         }
         syncSidebarResizer();
         syncFabToastPosition();
-        const mergeQuotaBanner = () => {
-            const pill = document.querySelector('[data-gfix-composer-pill="1"]');
-            const dock = document.querySelector('[data-chat-composer-dock]');
-            const root = dock || getChatArea();
-            if (!pill || !root) return;
-            const pr = pill.getBoundingClientRect();
-            if (pr.height === 0) return;
-            const pillBg = getComputedStyle(pill).backgroundColor;
-            for (const elNode of root.querySelectorAll('div, section')) {
-                if (elNode === pill || elNode.contains(pill) || pill.contains(elNode)) continue;
-                if (elNode.closest('article, [data-test-id="model-response"], [data-test-id="user-query"], [data-testid="code-block"], #gfix-usage-bar')) continue;
-                const txt = (elNode.textContent || '').replace(/\s+/g, ' ').trim();
-                if (!txt || txt.length > 140) continue;
-                if (!/(已达到限额|用量限额所剩不多|重置时间|limit reached|running low|resets?\s+(?:at|in))/i.test(txt)) continue;
-                const r = elNode.getBoundingClientRect();
-                if (r.height < 24 || r.height > 110) continue;
-                if (r.bottom <= pr.top + 36 && pr.top - r.bottom <= 96) {
-                    let cur = elNode;
-                    for (let depth = 0; depth < 3 && cur && cur !== root; depth++) {
-                        if (cur.contains(pill)) break;
-                        cur.setAttribute('data-gfix-quota-banner', '1');
-                        cur.style.setProperty('border-radius', '0', 'important');
-                        cur.style.setProperty('margin', '0', 'important');
-                        cur.style.setProperty('max-width', '100%', 'important');
-                        cur.style.setProperty('width', '100%', 'important');
-                        cur.style.setProperty('box-sizing', 'border-box', 'important');
-                        cur.style.setProperty('border', 'none', 'important');
-                        cur.style.setProperty('box-shadow', 'none', 'important');
-                        if (depth === 0 && pillBg && pillBg !== 'rgba(0, 0, 0, 0)') {
-                            cur.style.setProperty('background-color', pillBg, 'important');
-                        } else {
-                            cur.style.setProperty('background-color', 'transparent', 'important');
-                        }
-                        cur = cur.parentElement;
-                    }
-                }
-            }
-        };
-        mergeQuotaBanner();
-        const qBannerV16 = document.querySelector('[data-test-id="inline-upgrade-banner"]');
-        const qPillV16 = document.querySelector('[data-gfix-composer-pill="1"]');
-        if (qBannerV16 && qPillV16) {
-            const hostV16 = qBannerV16.closest('[data-zero-state-surface="inline-quota-upgrade-banner"]') || qBannerV16.parentElement;
-            const pillBgV16 = getComputedStyle(qPillV16).backgroundColor;
-            if (hostV16 && pillBgV16 && pillBgV16 !== 'rgba(0, 0, 0, 0)') {
-                hostV16.style.setProperty('background-color', pillBgV16, 'important');
-                hostV16.style.setProperty('border-radius', '0', 'important');
-                hostV16.style.setProperty('margin', '0', 'important');
-                hostV16.style.setProperty('padding', '6px 18px 4px 18px', 'important');
-                hostV16.style.setProperty('border-bottom', 'none', 'important');
-            }
-            qBannerV16.style.setProperty('background-color', 'transparent', 'important');
-            qBannerV16.style.setProperty('border-top', 'none', 'important');
-            qBannerV16.style.setProperty('padding', '0', 'important');
-            qBannerV16.querySelectorAll('div').forEach((d) => {
-                d.style.setProperty('background-color', 'transparent', 'important');
-                d.style.setProperty('border-radius', '0', 'important');
-            });
-            qPillV16.style.setProperty('border-top', 'none', 'important');
-            qPillV16.style.setProperty('border-radius', '0', 'important');
-        }
         const nativeScrollAnchor = document.querySelector('[data-gfix-hide-native-scroll="1"]');
         const chatAreaToast = getChatArea();
         const chatRectToast = chatAreaToast ? chatAreaToast.getBoundingClientRect() : null;
@@ -2352,12 +2242,7 @@ function boot() {
             const dialLeft = Math.max(Math.round(chatRect.left + 2), Math.round(sideRight + 4));
             dialWrapEl.style.left = `${dialLeft}px`;
             const topPx = 12;
-            const dockEl = document.querySelector('[data-chat-composer-dock]');
-            const dockRect = dockEl ? dockEl.getBoundingClientRect() : null;
-            const bottomLimit =
-                dockRect && dockRect.height > 0 && dockRect.top > 120
-                    ? Math.round(dockRect.top - 12)
-                    : Math.round(window.innerHeight - 110);
+            const bottomLimit = Math.round(window.innerHeight - 14);
             const controlsEl = document.getElementById('gfix-dial-controls');
             const controlsH = controlsEl ? Math.ceil(controlsEl.getBoundingClientRect().height) : 84;
             const availDialH = Math.max(48, bottomLimit - topPx - controlsH - 10);
@@ -2396,9 +2281,7 @@ function boot() {
         const turn = cachedTurns[idx];
         if (!turn || !previewEl) return;
         const r = hitEl.getBoundingClientRect();
-        const dockEl = document.querySelector('[data-chat-composer-dock]');
-        const dockRect = dockEl ? dockEl.getBoundingClientRect() : null;
-        const maxBottom = dockRect && dockRect.height > 0 ? Math.round(dockRect.top - 16) : window.innerHeight - 110;
+        const maxBottom = window.innerHeight - 16;
         const left = Math.round(r.right + 12);
         const top = Math.max(12, Math.min(Math.max(12, maxBottom - 96), Math.round(r.top - 14)));
         previewEl.style.left = `${left}px`;
