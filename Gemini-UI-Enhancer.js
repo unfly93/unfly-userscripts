@@ -2,12 +2,13 @@
 // @name         Gemini UI Enhancer: Turn Navigator, Usage Bar & Code Collapse
 // @name:zh-CN   Gemini 界面优化：对话刻度尺、用量监控与代码折叠
 // @namespace    https://greasyfork.org/users/100108
-// @version      1.0.1
-// @description  Streamlines the Gemini web UI with a resizable sidebar, conversation turn dial, daily/weekly usage monitor, auto-collapsing code blocks, response completion toast, and clutter removal.
-// @description:zh-CN  优化 Gemini 网页界面：侧栏宽度调节与精简收纳、对话刻度尺导航、日/周用量监控卡片、长代码块自动折叠、回答完成提示及冗余元素清理。
+// @version      1.1.0
+// @description  Streamlines the Gemini web UI with a resizable sidebar, left/right response-docked turn dial, zero-tab self-healing GraphQL usage monitor, compact percentage card, auto-collapsing long prompts & code blocks with floating collapse pill, response completion toast, and clutter removal.
+// @description:zh-CN  优化 Gemini 网页界面：侧栏宽度调节与精简收纳、支持左右切换且居中自适应的对话刻度尺、零标签自愈 GraphQL 用量直连监控与简略百分比卡片、长问题与代码块折叠及悬浮快捷收起、回答完成提示及冗余元素清理。
 // @author       unfly
 // @match        https://gemini.google.com/*
 // @run-at       document-start
+// @grant        unsafeWindow
 // @grant        GM_addStyle
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -21,91 +22,163 @@
 // ==/UserScript==
 (function () {
     'use strict';
-    const RAW_LANG = String((Array.isArray(navigator.languages) && navigator.languages[0]) || navigator.language || 'en').toLowerCase();
-    const IS_ZH = RAW_LANG.startsWith('zh');
-    const I18N = IS_ZH
-        ? {
-              inspectUsageDom: '诊断当前用量页 DOM',
-              generating: '生成中',
-              linesCount: (n) => `共 ${n} 行`,
-              moreCode: '更多代码',
-              expandAll: (part) => `展开全部（${part}）`,
-              collapseCode: (max) => `收起代码（仅显示 ${max} 行）`,
-              responseDone: '已经回答完毕',
-              toggleStudio: '开启/关闭 Studio 边栏',
-              openConvMenu: '打开对话操作菜单',
-              moreFeatures: '更多功能',
-              navLibrary: '库',
-              navScheduled: '已安排',
-              navStudents: '学生',
-              navNewNotebook: '新建笔记本',
-              navMoreOptions: '更多选项...',
-              prevTurn: '上一轮对话',
-              nextTurn: '下一轮对话',
-              toBottom: '滚到底部',
-              waitingOrNoText: '（等待回复或无文本内容）',
-              codeOrMedia: '（包含代码或媒体内容）',
-              imageOrAttachment: '（图片或附件消息）',
-              usageTitle: '用量',
-              refreshing: '刷新中',
-              syncingBg: '正在后台同步 /usage ...',
-              noQuotaYet: '暂未获取到额度，点 ↻ 同步',
-              clickOpenSync: '请点 ↗ 同步',
-              timeoutRetry: '超时，点 ↻ 重试',
-              currentUsage: '当前用量',
-              menuSyncNow: '立即后台同步完整用量',
-              menuToggleTopRight: '临时显示/隐藏原右上角按钮',
-              menuClearCache: '清除用量缓存',
-              clearedClickSync: '已清除，点 ↻ 同步',
-              menuResetSidebar: '重置侧栏记忆宽度',
-              debugGroup: '[GeminiFix] /usage DOM 诊断',
-              debugAlert: (count, list) => `解析到 ${count} 项：${list || '无'}`,
-          }
-        : {
-              inspectUsageDom: 'Inspect /usage DOM',
-              generating: 'Generating',
-              linesCount: (n) => `${n} lines`,
-              moreCode: 'more',
-              expandAll: (part) => `Expand all (${part})`,
-              collapseCode: (max) => `Collapse (${max} lines)`,
-              responseDone: 'Response complete',
-              toggleStudio: 'Toggle Studio sidebar',
-              openConvMenu: 'Open conversation menu',
-              moreFeatures: 'More options',
-              navLibrary: 'Library',
-              navScheduled: 'Scheduled',
-              navStudents: 'Students',
-              navNewNotebook: 'New notebook',
-              navMoreOptions: 'More options...',
-              prevTurn: 'Previous turn',
-              nextTurn: 'Next turn',
-              toBottom: 'Scroll to bottom',
-              waitingOrNoText: '(Waiting for reply or no text)',
-              codeOrMedia: '(Code or media content)',
-              imageOrAttachment: '(Image or attachment)',
-              usageTitle: 'Usage',
-              refreshing: 'Syncing',
-              syncingBg: 'Syncing /usage in background...',
-              noQuotaYet: 'No quota data yet, click ↻ to sync',
-              clickOpenSync: 'Click ↗ to sync',
-              timeoutRetry: 'Timed out, click ↻ to retry',
-              currentUsage: 'Current usage',
-              menuSyncNow: 'Sync usage now',
-              menuToggleTopRight: 'Toggle top-right native buttons',
-              menuClearCache: 'Clear usage cache',
-              clearedClickSync: 'Cleared, click ↻ to sync',
-              menuResetSidebar: 'Reset saved sidebar width',
-              debugGroup: '[GeminiFix] /usage DOM Inspector',
-              debugAlert: (count, list) => `Parsed ${count} item(s): ${list || 'none'}`,
-          };
+    const PAGE_WIN = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+    const DEFAULT_GQL_SIG = '2/5lDNmBrHIZkSoin7wYb4bP/STTnKMgWgTsrorauoKeg=';
+    const USAGE_GQL_VARS = {
+        g1Request: { entrypoints: ['GEMINI_USAGE_SETTINGS_UPGRADE_BANNER'] },
+        workspaceRequest: { recommendationsForSurfaceRequests: [] },
+        includeUsageLimits: true,
+    };
+    function detectIsZh() {
+        const uiProbe =
+            document.querySelector('[data-test-id="new-chat-button"]')?.textContent ||
+            document.querySelector('[data-test-id="settings-and-help-button"]')?.textContent ||
+            document.querySelector('[data-chat-composer-dock]')?.textContent ||
+            '';
+        if (/发起新对话|新对话|问问\s*Gemini|设置和帮助|当前用量|每周限额|用量限额/.test(uiProbe)) return true;
+        if (/New chat|Ask Gemini|Settings & help|Usage limits|Current usage|Weekly limit/i.test(uiProbe)) return false;
+        const htmlLang = String(document.documentElement?.lang || '').trim().toLowerCase();
+        if (htmlLang) return htmlLang.startsWith('zh');
+        const wiz = PAGE_WIN && PAGE_WIN.WIZ_global_data ? PAGE_WIN.WIZ_global_data : {};
+        const wizLang = String(wiz.eptZe || wiz.hl || '').trim().toLowerCase();
+        if (wizLang) return wizLang.startsWith('zh');
+        try {
+            const intlLoc = String(Intl.DateTimeFormat().resolvedOptions().locale || '').toLowerCase();
+            if (intlLoc.startsWith('zh') || intlLoc.startsWith('en')) return intlLoc.startsWith('zh');
+        } catch (_e) {}
+        const navLang = String(navigator.language || (Array.isArray(navigator.languages) && navigator.languages[0]) || 'en').toLowerCase();
+        return navLang.startsWith('zh');
+    }
+    function buildI18n(isZh) {
+        return isZh
+            ? {
+                  inspectUsageDom: '诊断当前用量接口与页面数据',
+                  generating: '生成中',
+                  linesCount: (n) => `共 ${n} 行`,
+                  moreCode: '更多代码',
+                  morePrompt: '更多内容',
+                  expandAll: (part) => `展开全部（${part}）`,
+                  collapseCode: (max) => `收起代码（仅显示 ${max} 行）`,
+                  collapseCodeShort: '折叠当前块',
+                  expandPrompt: (part) => `展开问题（${part}）`,
+                  collapsePrompt: (max) => `收起问题（仅显示 ${max} 行）`,
+                  collapsePromptShort: '收起问题',
+                  responseDone: '已经回答完毕',
+                  responseGenerating: '正在生成中',
+                  hideCodeShort: '关闭运行区',
+                  toggleStudio: '开启/关闭 Studio 边栏',
+                  openConvMenu: '打开对话操作菜单',
+                  moreFeatures: '更多功能',
+                  navLibrary: '库',
+                  navScheduled: '已安排',
+                  navStudents: '学生',
+                  navNewNotebook: '新建笔记本',
+                  navMoreOptions: '更多选项...',
+                  prevTurn: '上一轮对话',
+                  nextTurn: '下一轮对话',
+                  toBottom: '滚到底部',
+                  waitingOrNoText: '（等待回复或无文本内容）',
+                  codeOrMedia: '（包含代码或媒体内容）',
+                  imageOrAttachment: '（图片或附件消息）',
+                  usageTitle: '用量',
+                  modeDirect: '直连',
+                  modeBgTab: '后台页',
+                  guideNeedLearn: '直连接口暂未命中，点此重新探测更新',
+                  refreshing: '刷新中',
+                  syncingBg: '正在同步用量...',
+                  noQuotaYet: '暂未获取到额度，点 ↻ 同步',
+                  clickOpenSync: '请点 ↗ 同步',
+                  timeoutRetry: '超时，点 ↻ 重试',
+                  currentUsage: '当前用量',
+                  weeklyLimit: '每周限额',
+                  resetPrefix: '重置时间：',
+                  menuSyncNow: '立即同步完整用量',
+                  menuRelearnRpc: '重新探测直连用量接口',
+                  menuToggleDialSide: '切换对话刻度尺位置（左 / 右）',
+                  dialMovedLeft: '对话刻度尺已切换至左侧',
+                  dialMovedRight: '对话刻度尺已切换至右侧',
+                  menuToggleTopRight: '临时显示/隐藏原右上角按钮',
+                  menuClearCache: '清除用量缓存与接口签名',
+                  clearedClickSync: '已清除，点 ↻ 同步',
+                  menuResetSidebar: '重置侧栏记忆宽度',
+                  debugGroup: '[GeminiFix] 用量诊断',
+                  debugAlert: (count, list, info) => `解析到 ${count} 项：${list || '无'}\n直连状态：${info}`,
+              }
+            : {
+                  inspectUsageDom: 'Inspect Usage Endpoint & Data',
+                  generating: 'Generating',
+                  linesCount: (n) => `${n} lines`,
+                  moreCode: 'more',
+                  morePrompt: 'more',
+                  expandAll: (part) => `Expand all (${part})`,
+                  collapseCode: (max) => `Collapse (${max} lines)`,
+                  collapseCodeShort: 'Fold block',
+                  expandPrompt: (part) => `Expand prompt (${part})`,
+                  collapsePrompt: (max) => `Collapse prompt (${max} lines)`,
+                  collapsePromptShort: 'Collapse prompt',
+                  responseDone: 'Response complete',
+                  responseGenerating: 'Generating...',
+                  hideCodeShort: 'Close run panel',
+                  toggleStudio: 'Toggle Studio sidebar',
+                  openConvMenu: 'Open conversation menu',
+                  moreFeatures: 'More options',
+                  navLibrary: 'Library',
+                  navScheduled: 'Scheduled',
+                  navStudents: 'Students',
+                  navNewNotebook: 'New notebook',
+                  navMoreOptions: 'More options...',
+                  prevTurn: 'Previous turn',
+                  nextTurn: 'Next turn',
+                  toBottom: 'Scroll to bottom',
+                  waitingOrNoText: '(Waiting for reply or no text)',
+                  codeOrMedia: '(Code or media content)',
+                  imageOrAttachment: '(Image or attachment)',
+                  usageTitle: 'Usage',
+                  modeDirect: 'Direct',
+                  modeBgTab: 'Bg tab',
+                  guideNeedLearn: 'Direct endpoint missed. Click to re-probe',
+                  refreshing: 'Syncing',
+                  syncingBg: 'Syncing usage...',
+                  noQuotaYet: 'No quota data yet, click ↻ to sync',
+                  clickOpenSync: 'Click ↗ to sync',
+                  timeoutRetry: 'Timed out, click ↻ to retry',
+                  currentUsage: 'Current usage',
+                  weeklyLimit: 'Weekly limit',
+                  resetPrefix: 'Resets ',
+                  menuSyncNow: 'Sync usage now',
+                  menuRelearnRpc: 'Re-probe direct usage endpoint',
+                  menuToggleDialSide: 'Toggle turn dial side (Left / Right)',
+                  dialMovedLeft: 'Turn dial moved to left',
+                  dialMovedRight: 'Turn dial moved to right',
+                  menuToggleTopRight: 'Toggle top-right native buttons',
+                  menuClearCache: 'Clear usage cache & signature',
+                  clearedClickSync: 'Cleared, click ↻ to sync',
+                  menuResetSidebar: 'Reset saved sidebar width',
+                  debugGroup: '[GeminiFix] Usage Inspector',
+                  debugAlert: (count, list, info) => `Parsed ${count} item(s): ${list || 'none'}\nDirect status: ${info}`,
+              };
+    }
+    let IS_ZH = detectIsZh();
+    let I18N = buildI18n(IS_ZH);
+    function refreshI18n() {
+        const nextZh = detectIsZh();
+        if (nextZh !== IS_ZH) {
+            IS_ZH = nextZh;
+            I18N = buildI18n(IS_ZH);
+            return true;
+        }
+        return false;
+    }
     const CONFIG = {
-        CACHE_TTL_MIN: 2,
-        AUTO_REFRESH_MIN: 5,
+        CACHE_TTL_MIN: 15,
+        AUTO_REFRESH_MIN: 30,
         BG_SYNC_TIMEOUT_MS: 16000,
-        USAGE_URL: IS_ZH ? 'https://gemini.google.com/usage?hl=zh' : 'https://gemini.google.com/usage?hl=en',
+        USAGE_URL: 'https://gemini.google.com/usage',
         DEBUG: false,
     };
     const STORAGE_KEY = 'gfix_usage_snapshot_v3';
+    const GQL_SIG_KEY = 'gfix_usage_gql_sig_v1';
+    const DIAL_SIDE_KEY = 'gfix_dial_side_v1';
     const LOCK_KEY = 'gfix_bg_sync_lock_v3';
     const BG_HASH_FLAG = 'gfix_bg_sync=1';
     const IS_IFRAME = window.self !== window.top;
@@ -214,6 +287,8 @@
             ],
             15
         ),
+        chevronUp: () => svgIcon([{ d: 'm18 15-6-6-6 6' }], 14),
+        chevronsUp: () => svgIcon([{ d: 'm17 11-5-5-5 5' }, { d: 'm17 18-5-5-5 5' }], 14),
         library: () =>
         svgIcon(
             [
@@ -270,9 +345,17 @@
         }
     `);
     if (IS_USAGE_PAGE) {
-        runUsageScraper(IS_BG_SYNC_TAB);
-        if (!IS_BG_SYNC_TAB) {
-            GM_registerMenuCommand(I18N.inspectUsageDom, () => debugDumpUsageDOM(document));
+        const startUsagePage = () => {
+            refreshI18n();
+            runUsageScraper(IS_BG_SYNC_TAB);
+            if (!IS_BG_SYNC_TAB) {
+                GM_registerMenuCommand(I18N.inspectUsageDom, () => debugDumpUsageDOM(document));
+            }
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', startUsagePage, { once: true });
+        } else {
+            startUsagePage();
         }
         return;
     }
@@ -341,8 +424,6 @@
             opacity: 0 !important;
             pointer-events: none !important;
         }
-#gfix-input-actions + button,
-        button:has(+ #gfix-input-actions),
 :root {
             --gfix-toast-left: 50vw;
             --gfix-toast-bottom: 120px;
@@ -546,15 +627,16 @@
         }
         #gfix-dial-wrap {
             position: fixed;
-            top: 12px;
-            transform: none;
+            top: 50vh;
+            transform: translateY(-50%);
             z-index: 55;
             display: none;
             flex-direction: column;
-            align-items: flex-start;
+            align-items: center;
             gap: 8px;
+            max-height: calc(100vh - 28px);
             opacity: 0.78;
-            transition: opacity 0.18s ease;
+            transition: opacity 0.18s ease, left 0.14s ease;
             user-select: none;
         }
         #gfix-sidenav-resizer {
@@ -584,9 +666,9 @@
         #gfix-dial {
             display: flex;
             flex-direction: column;
-            align-items: flex-start;
+            align-items: center;
             gap: 2px;
-            padding: 4px 8px 4px 2px;
+            padding: 4px 2px;
             position: relative;
             max-height: calc(100vh - 110px);
             overflow-y: auto;
@@ -598,8 +680,9 @@
         .gfix-tick-hit {
             display: flex;
             align-items: center;
+            justify-content: center;
             height: 11px;
-            padding: 0 4px 0 0;
+            padding: 0 3px;
             cursor: pointer;
             flex-shrink: 0;
         }
@@ -958,7 +1041,8 @@ GM_addStyle(`
         }
     `);
 GM_addStyle(`
-[data-gfix-code-collapsed="1"] {
+[data-gfix-code-collapsed="1"],
+[data-gfix-prompt-collapsed="1"] {
     max-height: var(--gfix-code-max-h, 220px) !important;
     min-height: 0 !important;
     overflow-y: hidden !important;
@@ -1013,6 +1097,61 @@ body:not(.dark-theme) .gfix-code-toggle-btn {
 body:not(.dark-theme) .gfix-code-toggle-btn:hover:not(:disabled) {
     background: rgba(26, 115, 232, 0.12);
     border-color: rgba(26, 115, 232, 0.35);
+    color: #1a73e8;
+}
+.gfix-code-toggle-bar.gfix-prompt-bar {
+    border-top-color: rgba(255, 255, 255, 0.07);
+    background: transparent;
+    padding: 6px 8px 2px 8px !important;
+}
+body:not(.dark-theme) .gfix-code-toggle-bar.gfix-prompt-bar {
+    background: transparent;
+}
+#gfix-float-collapse {
+    position: fixed;
+    left: 50vw;
+    bottom: 112px;
+    transform: translate(-50%, 8px);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(30, 31, 32, 0.88);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
+    color: #e3e3e3;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    z-index: 9975;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease, transform 0.16s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+#gfix-float-collapse.show {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translate(-50%, 0);
+}
+#gfix-float-collapse:hover {
+    background: rgba(48, 52, 58, 0.96);
+    border-color: rgba(138, 180, 248, 0.5);
+    color: #ffffff;
+}
+body:not(.dark-theme) #gfix-float-collapse {
+    background: rgba(255, 255, 255, 0.92);
+    border-color: rgba(0, 0, 0, 0.14);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+    color: #1f1f1f;
+}
+body:not(.dark-theme) #gfix-float-collapse:hover {
+    background: #ffffff;
+    border-color: rgba(26, 115, 232, 0.45);
     color: #1a73e8;
 }
 #gfix-done-toast {
@@ -1101,7 +1240,7 @@ body:not(.dark-theme) #gfix-done-toast {
         let host = card;
         if (host) {
             const hs = getComputedStyle(host);
-            if (hs.display.includes('flex') && !hs.flexDirection.startsWith('column')) {
+            if ((hs.display.includes('flex') && !hs.flexDirection.startsWith('column')) || host.querySelectorAll('pre, .cm-scroller').length > 1) {
                 host = null;
             }
         }
@@ -1212,12 +1351,12 @@ body:not(.dark-theme) #gfix-done-toast {
                         target.dataset.gfixCodeUserToggled = '1';
                         if (collapsed) {
                             target.setAttribute('data-gfix-code-collapsed', '0');
+                            updateCodeToggleLabel(target, btn, false);
+                            syncCodeToggleBarWidth(bar, target);
+                            requestAnimationFrame(updateFloatingCollapsePill);
                         } else {
-                            target.setAttribute('data-gfix-code-collapsed', '1');
-                            target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                            collapseCodeTarget(target, btn, bar);
                         }
-                        updateCodeToggleLabel(target, btn, false);
-                        syncCodeToggleBarWidth(bar, target);
                     },
                 });
                 bar = el('div', { className: 'gfix-code-toggle-bar' }, [btn]);
@@ -1256,16 +1395,452 @@ body:not(.dark-theme) #gfix-done-toast {
             btn.textContent = nextText;
         }
     }
-    let doneToastEl = null;
-    let doneToastTimer = 0;
-    function showDoneToast(message = I18N.responseDone) {
-        if (!document.body) return;
-        if (!doneToastEl) {
-            doneToastEl = el('div', { id: 'gfix-done-toast', text: message });
-            document.body.appendChild(doneToastEl);
-        } else if (doneToastEl.textContent !== message) {
-            doneToastEl.textContent = message;
+    const PROMPT_MAX_LINES = 10;
+    function collapseCodeTarget(target, btn, bar) {
+        target.dataset.gfixCodeUserToggled = '1';
+        target.setAttribute('data-gfix-code-collapsed', '1');
+        if (btn) updateCodeToggleLabel(target, btn, false);
+        if (bar) syncCodeToggleBarWidth(bar, target);
+        const card = target.closest('[data-testid="code-block"], [data-test-id="code-block"], code-block') || target;
+        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        requestAnimationFrame(updateFloatingCollapsePill);
+    }
+    function findNativePromptToggle(userSec) {
+        for (const btn of userSec.querySelectorAll('button')) {
+            if (btn.classList.contains('gfix-code-toggle-btn')) continue;
+            const aria = (btn.getAttribute('aria-label') || btn.getAttribute('title') || '').trim();
+            const txt = (btn.textContent || '').trim();
+            const hasExpanded = btn.hasAttribute('aria-expanded');
+            if (hasExpanded || /展开|收起|折叠|显示更多|显示更少|show\s*(more|less)|expand|collapse/i.test(`${aria} ${txt}`)) {
+                return btn;
+            }
         }
+        return null;
+    }
+    function isNativePromptExpanded(btn) {
+        if (!btn) return false;
+        if (btn.getAttribute('aria-expanded') === 'true') return true;
+        const label = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''} ${btn.textContent || ''}`;
+        return /收起|折叠|显示更少|show\s*less|collapse/i.test(label);
+    }
+    function updatePromptToggleLabel(target, btn) {
+        const lines = Number(target.dataset.gfixPromptLineCount || 0);
+        const collapsed = target.getAttribute('data-gfix-prompt-collapsed') === '1';
+        const countPart = lines > PROMPT_MAX_LINES ? I18N.linesCount(lines) : I18N.morePrompt;
+        const nextText = collapsed ? I18N.expandPrompt(countPart) : I18N.collapsePrompt(PROMPT_MAX_LINES);
+        if (btn.textContent !== nextText) {
+            btn.textContent = nextText;
+        }
+    }
+    function collapsePromptTarget(target, btn, userSec) {
+        target.dataset.gfixPromptUserToggled = '1';
+        target.setAttribute('data-gfix-prompt-collapsed', '1');
+        if (btn) updatePromptToggleLabel(target, btn);
+        (userSec || target).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        requestAnimationFrame(updateFloatingCollapsePill);
+    }
+    function patchLongUserPrompts() {
+        if (!document.documentElement.classList.contains('gfix-in-chat')) return;
+        document.querySelectorAll('section[data-test-id="user-query"], [data-test-id="user-query"]').forEach((userSec) => {
+            if (findNativePromptToggle(userSec)) return;
+            const content = userSec.querySelector('[data-testid="user-prompt-content"]');
+            if (!content) return;
+            const rawText = (content.innerText || content.textContent || '').replace(/\r\n/g, '\n').trim();
+            if (!rawText) return;
+            const cs = getComputedStyle(content);
+            let lh = parseFloat(cs.lineHeight);
+            if (!lh || Number.isNaN(lh)) {
+                lh = (parseFloat(cs.fontSize) || 15) * 1.5;
+            }
+            const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+            const maxH = Math.ceil(lh * PROMPT_MAX_LINES + padY);
+            const textLines = rawText.split('\n').length;
+            const estLines = Math.max(textLines, Math.round(Math.max(0, content.scrollHeight - padY) / Math.max(14, lh)));
+            if (estLines <= PROMPT_MAX_LINES && content.scrollHeight <= maxH + 28) return;
+            const maxHVal = `${maxH}px`;
+            if (content.style.getPropertyValue('--gfix-code-max-h') !== maxHVal) {
+                content.style.setProperty('--gfix-code-max-h', maxHVal);
+            }
+            const lineStr = String(estLines);
+            if (content.dataset.gfixPromptLineCount !== lineStr) {
+                content.dataset.gfixPromptLineCount = lineStr;
+            }
+            let bar = content.nextElementSibling;
+            if (!bar || !bar.classList || !bar.classList.contains('gfix-prompt-bar')) {
+                const btn = el('button', {
+                    type: 'button',
+                    className: 'gfix-code-toggle-btn',
+                    onClick: (e) => {
+                        e.stopPropagation();
+                        const collapsed = content.getAttribute('data-gfix-prompt-collapsed') === '1';
+                        content.dataset.gfixPromptUserToggled = '1';
+                        if (collapsed) {
+                            content.setAttribute('data-gfix-prompt-collapsed', '0');
+                            updatePromptToggleLabel(content, btn);
+                            requestAnimationFrame(updateFloatingCollapsePill);
+                        } else {
+                            collapsePromptTarget(content, btn, userSec);
+                        }
+                    },
+                });
+                bar = el('div', { className: 'gfix-code-toggle-bar gfix-prompt-bar' }, [btn]);
+                content.insertAdjacentElement('afterend', bar);
+            }
+            if (!content.dataset.gfixPromptUserToggled && content.getAttribute('data-gfix-prompt-collapsed') !== '1') {
+                content.setAttribute('data-gfix-prompt-collapsed', '1');
+            }
+            const btn = bar.querySelector('.gfix-code-toggle-btn');
+            if (btn) updatePromptToggleLabel(content, btn);
+        });
+    }
+    let floatCollapseEl = null;
+    let lastFloatSig = '';
+    function initFloatingCollapsePill() {
+        if (floatCollapseEl) return;
+        floatCollapseEl = el('div', { id: 'gfix-float-collapse' });
+        document.body.appendChild(floatCollapseEl);
+    }
+    function findNativeCodeExecSections() {
+        const results = [];
+        const seenBtns = new Set();
+        const isHideCodeBtn = (btn) => {
+            if (!btn || btn.classList.contains('gfix-code-toggle-btn')) return false;
+            const r = btn.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0) return false;
+            const tid = (btn.getAttribute('data-testid') || btn.getAttribute('data-test-id') || '').toLowerCase();
+            if (tid === 'toggle-code-button') {
+                return btn.getAttribute('aria-expanded') === 'true';
+            }
+            const txt = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+            const aria = (btn.getAttribute('aria-label') || btn.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+            if (/^(?:隐藏代码|hide\s*code)$/i.test(txt) || /^(?:隐藏代码|hide\s*code)$/i.test(aria)) {
+                return true;
+            }
+            if (btn.getAttribute('aria-expanded') === 'true' && /(?:隐藏代码|显示代码|hide\s*code|show\s*code)/i.test(`${txt} ${aria}`)) {
+                return true;
+            }
+            return false;
+        };
+        document.querySelectorAll('button[data-testid="toggle-code-button"], button[data-test-id="toggle-code-button"], section[data-test-id="model-response"] button, [data-test-id="model-response"] button').forEach((btn) => {
+            if (seenBtns.has(btn) || !isHideCodeBtn(btn)) return;
+            const respSec = btn.closest('section[data-test-id="model-response"], [data-test-id="model-response"]');
+            if (!respSec) return;
+            seenBtns.add(btn);
+            const panels = [];
+            const seenEls = new Set();
+            const addPanel = (node) => {
+                if (!node || seenEls.has(node)) return;
+                const r = node.getBoundingClientRect();
+                if (r.height <= 10 || r.width <= 40) return;
+                seenEls.add(node);
+                panels.push(node);
+            };
+            const ctrlAttr = (btn.getAttribute('aria-controls') || '').trim();
+            if (ctrlAttr) {
+                for (const id of ctrlAttr.split(/\s+/)) {
+                    if (!id) continue;
+                    const targetEl = document.getElementById(id);
+                    if (targetEl) addPanel(targetEl);
+                }
+            }
+            if (panels.length === 0) {
+                const iceBlock = btn.closest('[data-testid="ice-code-block"], [data-test-id="ice-code-block"]');
+                if (iceBlock) {
+                    addPanel(iceBlock);
+                } else {
+                    let cur = btn;
+                    for (let depth = 0; depth < 5 && cur && cur !== respSec; depth++) {
+                        let sib = cur.nextElementSibling;
+                        while (sib && sib.classList && sib.classList.contains('gfix-code-exec-bar')) {
+                            sib = sib.nextElementSibling;
+                        }
+                        if (sib && !sib.contains(btn) && sib.querySelector('pre, code-block, [data-testid="code-block"]')) {
+                            addPanel(sib);
+                            break;
+                        }
+                        cur = cur.parentElement;
+                    }
+                }
+            }
+            if (panels.length === 0) return;
+            let top = Infinity;
+            let bottom = -Infinity;
+            let left = Infinity;
+            let right = -Infinity;
+            for (const p of panels) {
+                const pr = p.getBoundingClientRect();
+                if (pr.top < top) top = pr.top;
+                if (pr.bottom > bottom) bottom = pr.bottom;
+                if (pr.left < left) left = pr.left;
+                if (pr.right > right) right = pr.right;
+            }
+            const rect = { top, bottom, left, right, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+            results.push({ respSec, btn, panels, lastPanel: panels[panels.length - 1], rect });
+        });
+        return results;
+    }
+    function patchCodeExecCollapseBars() {
+        if (!document.documentElement.classList.contains('gfix-in-chat')) return;
+        const sections = findNativeCodeExecSections();
+        const activeBars = new Set();
+        sections.forEach(({ respSec, btn, lastPanel, rect }) => {
+            if (rect.height < 180 || !lastPanel) return;
+            let bar = lastPanel.nextElementSibling && lastPanel.nextElementSibling.classList?.contains('gfix-code-exec-bar')
+                ? lastPanel.nextElementSibling
+                : Array.from(lastPanel.children).find((c) => c.classList && c.classList.contains('gfix-code-exec-bar')) || null;
+            if (!bar) {
+                const toggleBtn = el('button', {
+                    type: 'button',
+                    className: 'gfix-code-toggle-btn',
+                    text: I18N.hideCodeShort,
+                    onClick: (e) => {
+                        e.stopPropagation();
+                        btn.click();
+                        setTimeout(() => {
+                            (btn.isConnected ? btn : respSec).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                            requestAnimationFrame(updateFloatingCollapsePill);
+                        }, 80);
+                    },
+                });
+                bar = el('div', { className: 'gfix-code-toggle-bar gfix-code-exec-bar' }, [toggleBtn]);
+                if (lastPanel.parentElement) {
+                    lastPanel.insertAdjacentElement('afterend', bar);
+                } else {
+                    lastPanel.appendChild(bar);
+                }
+            } else {
+                const toggleBtn = bar.querySelector('.gfix-code-toggle-btn');
+                if (toggleBtn && toggleBtn.textContent !== I18N.hideCodeShort) {
+                    toggleBtn.textContent = I18N.hideCodeShort;
+                }
+            }
+            activeBars.add(bar);
+        });
+        document.querySelectorAll('.gfix-code-exec-bar').forEach((bar) => {
+            if (!activeBars.has(bar)) bar.remove();
+        });
+    }
+    function updateFloatingCollapsePill() {
+        if (!floatCollapseEl) return;
+        if (!document.documentElement.classList.contains('gfix-in-chat')) {
+            floatCollapseEl.classList.remove('show');
+            lastFloatSig = '';
+            return;
+        }
+        const dock = document.querySelector('[data-chat-composer-dock]');
+        const dr = dock ? dock.getBoundingClientRect() : null;
+        const viewTop = 16;
+        const viewBottom = dr && dr.height > 0 && dr.top > 180 ? Math.round(dr.top - 12) : Math.round(window.innerHeight - 96);
+        const isVisibleCandidate = (rect, visibleBtnRects, minH = 220, minVis = 140) => {
+            if (!rect || rect.height < minH) return 0;
+            const visTop = Math.max(viewTop, rect.top);
+            const visBottom = Math.min(viewBottom, rect.bottom);
+            const visH = visBottom - visTop;
+            if (visH < minVis) return 0;
+            const btnList = Array.isArray(visibleBtnRects) ? visibleBtnRects : [visibleBtnRects];
+            for (const bRect of btnList) {
+                if (bRect && bRect.height > 0 && bRect.top >= viewTop + 4 && bRect.bottom <= viewBottom - 4) {
+                    return 0;
+                }
+            }
+            return visH;
+        };
+        let bestInner = null;
+        document.querySelectorAll('[data-gfix-code-collapsed="0"]').forEach((target) => {
+            const card = target.closest('[data-testid="code-block"], [data-test-id="code-block"], code-block') || target;
+            const slot = mountCodeToggleBar(target);
+            const bar = slot.bar;
+            const btn = bar ? bar.querySelector('.gfix-code-toggle-btn') : null;
+            const br = bar ? bar.getBoundingClientRect() : null;
+            const r = card.getBoundingClientRect();
+            const visH = isVisibleCandidate(r, br, 240, 150);
+            if (visH > 0 && (!bestInner || visH > bestInner.visH)) {
+                bestInner = {
+                    key: 'code',
+                    visH,
+                    centerX: Math.round(r.left + r.width / 2),
+                    label: I18N.collapseCodeShort,
+                    action: () => collapseCodeTarget(target, btn, bar),
+                };
+            }
+        });
+        document.querySelectorAll('[data-gfix-prompt-collapsed="0"]').forEach((content) => {
+            const userSec = content.closest('section[data-test-id="user-query"], [data-test-id="user-query"]') || content;
+            const bar = content.nextElementSibling && content.nextElementSibling.classList?.contains('gfix-prompt-bar') ? content.nextElementSibling : null;
+            const btn = bar ? bar.querySelector('.gfix-code-toggle-btn') : null;
+            const br = bar ? bar.getBoundingClientRect() : null;
+            const r = userSec.getBoundingClientRect();
+            const visH = isVisibleCandidate(r, br, 240, 150);
+            if (visH > 0 && (!bestInner || visH > bestInner.visH)) {
+                bestInner = {
+                    key: 'prompt',
+                    visH,
+                    centerX: Math.round(r.left + r.width / 2),
+                    label: I18N.collapsePromptShort,
+                    action: () => collapsePromptTarget(content, btn, userSec),
+                };
+            }
+        });
+        document.querySelectorAll('section[data-test-id="user-query"], [data-test-id="user-query"]').forEach((userSec) => {
+            if (userSec.querySelector('[data-gfix-prompt-collapsed]')) return;
+            const nativeBtn = findNativePromptToggle(userSec);
+            if (!nativeBtn || !isNativePromptExpanded(nativeBtn)) return;
+            const qr = userSec.getBoundingClientRect();
+            const br = nativeBtn.getBoundingClientRect();
+            const visH = isVisibleCandidate(qr, br, 240, 150);
+            if (visH > 0 && (!bestInner || visH > bestInner.visH)) {
+                bestInner = {
+                    key: 'native-prompt',
+                    visH,
+                    centerX: Math.round(qr.left + qr.width / 2),
+                    label: I18N.collapsePromptShort,
+                    action: () => {
+                        nativeBtn.click();
+                        setTimeout(() => {
+                            userSec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                            requestAnimationFrame(updateFloatingCollapsePill);
+                        }, 80);
+                    },
+                };
+            }
+        });
+        let bestExec = null;
+        findNativeCodeExecSections().forEach(({ respSec, btn, lastPanel, rect }) => {
+            const topBr = btn.getBoundingClientRect();
+            const botBar = lastPanel.nextElementSibling?.classList?.contains('gfix-code-exec-bar')
+                ? lastPanel.nextElementSibling
+                : lastPanel.querySelector('.gfix-code-exec-bar');
+            const botBr = botBar ? botBar.getBoundingClientRect() : null;
+            const visH = isVisibleCandidate(rect, [topBr, botBr], 200, 130);
+            if (visH > 0 && (!bestExec || visH > bestExec.visH)) {
+                bestExec = {
+                    key: 'code-exec',
+                    visH,
+                    centerX: Math.round(rect.left + rect.width / 2),
+                    label: I18N.hideCodeShort,
+                    action: () => {
+                        btn.click();
+                        setTimeout(() => {
+                            (btn.isConnected ? btn : respSec).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                            requestAnimationFrame(updateFloatingCollapsePill);
+                        }, 80);
+                    },
+                };
+            }
+        });
+        const items = [];
+        if (bestInner) items.push(bestInner);
+        if (bestExec) items.push(bestExec);
+        if (items.length === 0) {
+            floatCollapseEl.classList.remove('show');
+            lastFloatSig = '';
+            return;
+        }
+        const sig = items.map((it) => `${it.key}:${it.label}`).join('|');
+        if (sig !== lastFloatSig) {
+            lastFloatSig = sig;
+            floatCollapseEl.replaceChildren(
+                ...items.map((it) =>
+                    el(
+                        'button',
+                        {
+                            type: 'button',
+                            className: it.key === 'code-exec' ? 'gfix-float-pill-btn gfix-pill-exec' : 'gfix-float-pill-btn',
+                            dataset: { key: it.key },
+                            onClick: (e) => {
+                                e.stopPropagation();
+                                it.action();
+                            },
+                        },
+                        [it.key === 'code-exec' ? ICONS.chevronsUp() : ICONS.chevronUp(), el('span', { text: it.label })]
+                    )
+                )
+            );
+        } else {
+            const btns = floatCollapseEl.querySelectorAll('.gfix-float-pill-btn');
+            items.forEach((it, idx) => {
+                if (btns[idx]) {
+                    btns[idx].onclick = (e) => {
+                        e.stopPropagation();
+                        it.action();
+                    };
+                }
+            });
+        }
+        const centerX = items[0].centerX;
+        const safeLeft = Math.max(96, Math.min(window.innerWidth - 96, centerX));
+        const toastShowing = Boolean(doneToastEl && doneToastEl.classList.contains('show'));
+        const bottomPx = Math.max(76, Math.round(window.innerHeight - viewBottom + 8)) + (toastShowing ? 44 : 0);
+        floatCollapseEl.style.left = `${safeLeft}px`;
+        floatCollapseEl.style.bottom = `${bottomPx}px`;
+        floatCollapseEl.classList.add('show');
+    }
+    let doneToastEl = null;
+    let doneToastDotEl = null;
+    let doneToastTextEl = null;
+    let doneToastTimer = 0;
+    let persistentDoneDismissTimer = 0;
+    let persistentDoneActive = false;
+    let manualToastUntil = 0;
+    function getActiveChatScroller() {
+        const candidates = [
+            getScrollport(),
+            ...Array.from(document.querySelectorAll('.base-ui-disable-scrollbar, [data-chat-scrollport]')).filter(
+                (n) => !n.closest('bard-sidenav, [data-test-id="side-nav"]')
+            ),
+        ].filter(Boolean);
+        let best = null;
+        for (const c of candidates) {
+            if (c.scrollHeight > c.clientHeight + 4 && (!best || c.clientHeight > best.clientHeight)) {
+                best = c;
+            }
+        }
+        return best;
+    }
+    function isNearChatBottom(threshold = 56) {
+        const scroller = getActiveChatScroller();
+        if (scroller) {
+            const dist = scroller.scrollHeight - (scroller.scrollTop + scroller.clientHeight);
+            if (dist <= threshold) return true;
+        }
+        const latest = getLastModelResponse();
+        const actionBar = latest ? latest.querySelector('[data-testid="chat-response-action-bar"]') : null;
+        if (actionBar) {
+            const dock = document.querySelector('[data-chat-composer-dock]');
+            const dr = dock ? dock.getBoundingClientRect() : null;
+            const bottomEdge = dr && dr.height > 0 && dr.top > 120 ? dr.top : window.innerHeight - 80;
+            const br = actionBar.getBoundingClientRect();
+            if (br.height > 0 && br.top >= 0 && br.bottom <= bottomEdge + 24) {
+                return true;
+            }
+        }
+        if (!scroller) return true;
+        return false;
+    }
+    function ensureDoneToastEl() {
+        if (!document.body) return false;
+        if (!doneToastEl) {
+            doneToastDotEl = el('span', { className: 'gfix-toast-dot' });
+            doneToastTextEl = el('span', { text: '' });
+            doneToastEl = el(
+                'div',
+                {
+                    id: 'gfix-done-toast',
+                    onClick: (e) => {
+                        if (!persistentDoneActive) return;
+                        e.stopPropagation();
+                        scrollToChatBottom();
+                        clearPersistentDoneToast(350);
+                    },
+                },
+                [doneToastDotEl, doneToastTextEl]
+            );
+            document.body.appendChild(doneToastEl);
+        }
+        return true;
+    }
+    function positionDoneToast() {
+        if (!doneToastEl) return;
         const dock = document.querySelector('[data-chat-composer-dock]');
         const pill = document.querySelector('[data-gfix-composer-pill="1"]');
         const scroller = getScrollport();
@@ -1273,10 +1848,10 @@ body:not(.dark-theme) #gfix-done-toast {
         const pr = pill ? pill.getBoundingClientRect() : null;
         const sr = scroller ? scroller.getBoundingClientRect() : null;
         const anchorRect =
-            dr && dr.width > 120
-                ? dr
-                : pr && pr.width > 120
+            pr && pr.width > 120
                 ? pr
+                : dr && dr.width > 120
+                ? dr
                 : sr && sr.width > 120
                 ? sr
                 : null;
@@ -1294,11 +1869,120 @@ body:not(.dark-theme) #gfix-done-toast {
         doneToastEl.style.right = 'auto';
         doneToastEl.style.left = `${left}px`;
         doneToastEl.style.bottom = `${bottom}px`;
+    }
+    function clearPersistentDoneToast(delayMs = 0) {
+        if (!persistentDoneActive) return;
+        if (persistentDoneDismissTimer) {
+            clearTimeout(persistentDoneDismissTimer);
+            persistentDoneDismissTimer = 0;
+        }
+        const finish = () => {
+            persistentDoneActive = false;
+            if (doneToastEl) {
+                doneToastEl.classList.remove('is-persistent');
+                if (!doneToastEl.classList.contains('is-generating') && Date.now() >= manualToastUntil) {
+                    doneToastEl.classList.remove('show');
+                }
+            }
+            requestAnimationFrame(updateFloatingCollapsePill);
+        };
+        if (delayMs > 0) {
+            persistentDoneDismissTimer = setTimeout(() => {
+                persistentDoneDismissTimer = 0;
+                finish();
+            }, delayMs);
+        } else {
+            finish();
+        }
+    }
+    function checkPersistentDoneAtBottom() {
+        if (!persistentDoneActive) return;
+        if (isNearChatBottom(56)) {
+            if (!persistentDoneDismissTimer) {
+                clearPersistentDoneToast(420);
+            }
+        } else if (persistentDoneDismissTimer) {
+            clearTimeout(persistentDoneDismissTimer);
+            persistentDoneDismissTimer = 0;
+        }
+    }
+    function showGeneratingToast() {
+        if (Date.now() < manualToastUntil) return;
+        if (!ensureDoneToastEl()) return;
+        persistentDoneActive = false;
+        if (persistentDoneDismissTimer) {
+            clearTimeout(persistentDoneDismissTimer);
+            persistentDoneDismissTimer = 0;
+        }
+        if (doneToastTimer) {
+            clearTimeout(doneToastTimer);
+            doneToastTimer = 0;
+        }
+        if (doneToastTextEl.textContent !== I18N.responseGenerating) {
+            doneToastTextEl.textContent = I18N.responseGenerating;
+        }
+        doneToastEl.classList.remove('is-persistent');
+        doneToastEl.classList.add('is-generating');
+        positionDoneToast();
         doneToastEl.classList.add('show');
-        if (doneToastTimer) clearTimeout(doneToastTimer);
-        doneToastTimer = setTimeout(() => {
-            if (doneToastEl) doneToastEl.classList.remove('show');
-        }, 2600);
+        requestAnimationFrame(updateFloatingCollapsePill);
+    }
+    function hideGeneratingToast() {
+        if (!doneToastEl || !doneToastEl.classList.contains('is-generating')) return;
+        doneToastEl.classList.remove('is-generating');
+        doneToastEl.classList.remove('show');
+        requestAnimationFrame(updateFloatingCollapsePill);
+    }
+    function showDoneToast(message = I18N.responseDone, isManual = false) {
+        if (!ensureDoneToastEl()) return;
+        if (doneToastTimer) {
+            clearTimeout(doneToastTimer);
+            doneToastTimer = 0;
+        }
+        if (persistentDoneDismissTimer) {
+            clearTimeout(persistentDoneDismissTimer);
+            persistentDoneDismissTimer = 0;
+        }
+        doneToastEl.classList.remove('is-generating');
+        if (isManual) {
+            manualToastUntil = Date.now() + 2400;
+            persistentDoneActive = false;
+            doneToastEl.classList.remove('is-persistent');
+            if (doneToastTextEl.textContent !== message) {
+                doneToastTextEl.textContent = message;
+            }
+            positionDoneToast();
+            doneToastEl.classList.add('show');
+            doneToastTimer = setTimeout(() => {
+                doneToastTimer = 0;
+                if (doneToastEl && !doneToastEl.classList.contains('is-generating') && !persistentDoneActive) {
+                    doneToastEl.classList.remove('show');
+                    requestAnimationFrame(updateFloatingCollapsePill);
+                }
+            }, 2600);
+            return;
+        }
+        const alreadyAtBottom = isNearChatBottom(56);
+        if (doneToastTextEl.textContent !== message) {
+            doneToastTextEl.textContent = message;
+        }
+        positionDoneToast();
+        doneToastEl.classList.add('show');
+        if (alreadyAtBottom) {
+            persistentDoneActive = false;
+            doneToastEl.classList.remove('is-persistent');
+            doneToastTimer = setTimeout(() => {
+                doneToastTimer = 0;
+                if (doneToastEl && !doneToastEl.classList.contains('is-generating') && !persistentDoneActive) {
+                    doneToastEl.classList.remove('show');
+                    requestAnimationFrame(updateFloatingCollapsePill);
+                }
+            }, 2600);
+        } else {
+            persistentDoneActive = true;
+            doneToastEl.classList.add('is-persistent');
+        }
+        requestAnimationFrame(updateFloatingCollapsePill);
     }
     let respWatcherStarted = false;
     let wasGenerating = false;
@@ -1346,8 +2030,10 @@ body:not(.dark-theme) #gfix-done-toast {
             lastObservedSecEl = lastSec;
             lastObservedLen = curLen;
             lastGrowthTs = 0;
+            clearPersistentDoneToast(0);
             if (!generating && Date.now() - lastUserSubmitTs >= 15000) {
                 wasGenerating = false;
+                hideGeneratingToast();
                 if (settleDoneTimer) {
                     clearTimeout(settleDoneTimer);
                     settleDoneTimer = 0;
@@ -1364,6 +2050,7 @@ body:not(.dark-theme) #gfix-done-toast {
                 clearTimeout(settleDoneTimer);
                 settleDoneTimer = 0;
             }
+            showGeneratingToast();
             patchCodeBlocksCollapse();
             return;
         }
@@ -1381,6 +2068,7 @@ body:not(.dark-theme) #gfix-done-toast {
                 clearTimeout(settleDoneTimer);
                 settleDoneTimer = 0;
             }
+            showGeneratingToast();
             patchCodeBlocksCollapse();
             return;
         }
@@ -1393,16 +2081,22 @@ body:not(.dark-theme) #gfix-done-toast {
                 wasGenerating = false;
                 lastUserSubmitTs = 0;
                 patchCodeBlocksCollapse();
+                patchCodeExecCollapseBars();
                 const sig = `${location.pathname}|${document.querySelectorAll('section[data-test-id="model-response"]').length}|${(latest.textContent || '').length}`;
-                if (sig === lastNotifiedRespSig) return;
+                if (sig === lastNotifiedRespSig) {
+                    hideGeneratingToast();
+                    return;
+                }
                 lastNotifiedRespSig = sig;
-                showDoneToast(I18N.responseDone);
+                showDoneToast(I18N.responseDone, false);
+                setTimeout(() => refreshUsage(false), 2500);
             }, 450);
             return;
         }
         if (wasGenerating && !generating && Date.now() - lastGrowthTs > 3200) {
             wasGenerating = false;
             lastUserSubmitTs = 0;
+            hideGeneratingToast();
             patchCodeBlocksCollapse();
         }
     }
@@ -1442,14 +2136,267 @@ html.gfix-in-chat div[data-chat-composer-dock] {
     padding-bottom: 16px !important;
 }
 `);
+    GM_addStyle(`
+        #gfix-dial-wrap {
+            position: fixed !important;
+            top: 50vh !important;
+            transform: translateY(-50%) !important;
+            align-items: center !important;
+            max-height: calc(100vh - 28px) !important;
+            transition: opacity 0.18s ease, left 0.14s ease !important;
+        }
+        #gfix-dial {
+            align-items: center !important;
+            padding: 4px 2px !important;
+            max-height: calc(100vh - 130px) !important;
+        }
+        .gfix-tick-hit {
+            justify-content: center !important;
+            padding: 0 3px !important;
+        }
+        #gfix-dial-wrap.gfix-dial-tight {
+            gap: 5px !important;
+        }
+        #gfix-dial-wrap.gfix-dial-tight .gfix-tick-bar {
+            width: 8px !important;
+        }
+        #gfix-dial-wrap.gfix-dial-tight .gfix-tick-hit.near .gfix-tick-bar {
+            width: 11px !important;
+        }
+        #gfix-dial-wrap.gfix-dial-tight .gfix-tick-hit.active .gfix-tick-bar,
+        #gfix-dial-wrap.gfix-dial-tight .gfix-tick-hit:hover .gfix-tick-bar {
+            width: 16px !important;
+        }
+        #gfix-dial-wrap.gfix-dial-tight .gfix-dial-btn {
+            width: 20px !important;
+            height: 20px !important;
+        }
+        .gfix-u-mode {
+            font-size: 9.5px;
+            font-weight: 500;
+            padding: 1px 5px;
+            border-radius: 999px;
+            line-height: 1.3;
+            flex-shrink: 0;
+        }
+        .gfix-u-mode.direct {
+            background: rgba(129, 201, 149, 0.16);
+            color: #81c995;
+        }
+        .gfix-u-mode.fallback {
+            background: rgba(253, 214, 99, 0.16);
+            color: #fdd663;
+        }
+        #gfix-usage-bar.gfix-light .gfix-u-mode.direct {
+            background: rgba(24, 128, 56, 0.12);
+            color: #137333;
+        }
+        #gfix-usage-bar.gfix-light .gfix-u-mode.fallback {
+            background: rgba(234, 134, 0, 0.14);
+            color: #b06000;
+        }
+        .gfix-u-guide {
+            margin-top: 6px;
+            padding: 4px 6px;
+            border-radius: 6px;
+            background: rgba(253, 214, 99, 0.1);
+            border: 1px solid rgba(253, 214, 99, 0.24);
+            color: rgba(253, 214, 99, 0.92);
+            font-size: 10px;
+            line-height: 1.35;
+            cursor: pointer;
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+        .gfix-u-guide:hover {
+            background: rgba(253, 214, 99, 0.18);
+        }
+        #gfix-usage-bar.gfix-light .gfix-u-guide {
+            background: rgba(234, 134, 0, 0.08);
+            border-color: rgba(234, 134, 0, 0.26);
+            color: #b06000;
+        }
+        #gfix-usage-bar.gfix-compact {
+            width: 54px !important;
+            padding: 7px 5px !important;
+            margin: 6px auto 8px auto !important;
+            align-items: stretch !important;
+            border-radius: 12px !important;
+        }
+        #gfix-usage-bar.gfix-compact .gfix-u-guide {
+            display: none !important;
+        }
+        #gfix-done-toast .gfix-toast-dot {
+            display: none;
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #8ab4f8;
+            margin-right: 7px;
+            flex-shrink: 0;
+            animation: gfix-pulse 1s infinite ease-in-out;
+        }
+        #gfix-done-toast.is-generating .gfix-toast-dot {
+            display: inline-block;
+        }
+        .gfix-code-toggle-bar.gfix-code-exec-bar {
+            border-top: none;
+            background: transparent;
+            padding: 8px 0 4px 0 !important;
+        }
+        html.gfix-in-chat[data-gfix-dial-gutter="right"] [data-chat-scrollport] > div,
+        html.gfix-in-chat[data-gfix-dial-gutter="right"] div[data-chat-composer-dock] {
+            padding-left: 10px !important;
+            padding-right: 36px !important;
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+        }
+        html.gfix-in-chat[data-gfix-dial-gutter="left"] [data-chat-scrollport] > div,
+        html.gfix-in-chat[data-gfix-dial-gutter="left"] div[data-chat-composer-dock] {
+            padding-left: 34px !important;
+            padding-right: 18px !important;
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+        }
+        #gfix-float-collapse {
+            padding: 0 !important;
+            border: none !important;
+            background: transparent !important;
+            backdrop-filter: none !important;
+            box-shadow: none !important;
+            gap: 8px !important;
+            cursor: default !important;
+        }
+        #gfix-float-collapse:hover {
+            background: transparent !important;
+            border-color: transparent !important;
+        }
+        .gfix-float-pill-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 6px 14px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: rgba(30, 31, 32, 0.9);
+            backdrop-filter: blur(10px);
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
+            color: #e3e3e3;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            font-size: 12px;
+            font-weight: 500;
+            line-height: 1.2;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+        }
+        .gfix-float-pill-btn:hover {
+            background: rgba(48, 52, 58, 0.96);
+            border-color: rgba(138, 180, 248, 0.5);
+            color: #ffffff;
+        }
+        body:not(.dark-theme) .gfix-float-pill-btn {
+            background: rgba(255, 255, 255, 0.94);
+            border-color: rgba(0, 0, 0, 0.14);
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+            color: #1f1f1f;
+        }
+        body:not(.dark-theme) .gfix-float-pill-btn:hover {
+            background: #ffffff;
+            border-color: rgba(26, 115, 232, 0.45);
+            color: #1a73e8;
+        }
+        .gfix-float-pill-btn.gfix-pill-exec {
+            border-color: rgba(138, 180, 248, 0.35);
+            color: #d2e3fc;
+        }
+        body:not(.dark-theme) .gfix-float-pill-btn.gfix-pill-exec {
+            border-color: rgba(26, 115, 232, 0.32);
+            color: #1967d2;
+        }
+        #gfix-done-toast.is-persistent {
+            pointer-events: auto !important;
+            cursor: pointer !important;
+            border-color: rgba(129, 201, 149, 0.38);
+        }
+        #gfix-done-toast.is-persistent:hover {
+            border-color: rgba(129, 201, 149, 0.72);
+        }
+        #gfix-done-toast.is-persistent .gfix-toast-dot {
+            display: inline-block;
+            background: #81c995;
+            animation: none;
+        }
+        .gfix-u-mini {
+            width: 100%;
+            gap: 6px !important;
+            align-items: stretch !important;
+        }
+        .gfix-um-head {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            font-size: 9.5px;
+            font-weight: 500;
+            color: rgba(196, 199, 197, 0.78);
+            line-height: 1;
+        }
+        #gfix-usage-bar.gfix-light .gfix-um-head {
+            color: #5f6368;
+        }
+        .gfix-um-item {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 2px;
+        }
+        .gfix-um-row {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 2px;
+            line-height: 1.15;
+        }
+        .gfix-um-tag {
+            font-size: 9px;
+            font-weight: 500;
+            color: rgba(196, 199, 197, 0.75);
+            flex-shrink: 0;
+        }
+        #gfix-usage-bar.gfix-light .gfix-um-tag {
+            color: #5f6368;
+        }
+        .gfix-um-val {
+            font-size: 10.5px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            line-height: 1.1;
+        }
+        .gfix-um-track {
+            width: 100%;
+            height: 3px;
+            border-radius: 999px;
+            background: rgba(128, 128, 128, 0.25);
+            overflow: hidden;
+        }
+        .gfix-um-fill {
+            height: 100%;
+            border-radius: 999px;
+            transition: width 0.35s ease;
+        }
+    `);
 function boot() {
         if (!document.body) {
             setTimeout(boot, 100);
             return;
         }
+        refreshI18n();
         initSidebarEnhancer();
         initSidebarResizer();
         initTurnNavigator();
+        initFloatingCollapsePill();
         initUsageBar();
         initObserverLoop();
         initResponseDoneWatcher();
@@ -1513,6 +2460,10 @@ function boot() {
         });
     }
     function runAllUIPatches() {
+        if (refreshI18n()) {
+            const cachedSnap = GM_getValue(STORAGE_KEY, null);
+            if (usageBarEl) renderUsageBar(cachedSnap, isFetchingUsage);
+        }
         syncChatModeState();
         const dark = isDarkMode();
         if (usageBarEl) usageBarEl.classList.toggle('gfix-light', !dark);
@@ -1522,6 +2473,11 @@ function boot() {
         mountSidebarBottomWidgets();
         syncTurnsAndDial();
         patchCodeBlocksCollapse();
+        patchLongUserPrompts();
+        patchCodeExecCollapseBars();
+        if (doneToastEl && doneToastEl.classList.contains('show')) positionDoneToast();
+        updateFloatingCollapsePill();
+        checkPersistentDoneAtBottom();
         const sideNavRestore = document.querySelector('[data-test-id="side-nav"]');
         if (sideNavRestore && sideNavRestore.getAttribute('data-collapsed') === 'true') {
             const savedW = Number(GM_getValue('gfix_sidenav_width_v1', 0));
@@ -1621,47 +2577,9 @@ function boot() {
             sideNav.style.setProperty('--x-width', `${w}px`);
             sideNav.style.width = `${w}px`;
             if (bardSide) bardSide.style.width = `${w}px`;
-            const sideNavRestore = document.querySelector('[data-test-id="side-nav"]');
-            if (sideNavRestore && sideNavRestore.getAttribute('data-collapsed') === 'true') {
-                const savedW = Number(GM_getValue('gfix_sidenav_width_v1', 0));
-                if (savedW >= 200 && savedW <= 480) {
-                    const expandBtn = document.querySelector('button[aria-label*="打开边栏"], button[aria-label*="Expand" i]');
-                    if (expandBtn && !sideNavRestore.dataset.gfixAutoExpanded) {
-                        sideNavRestore.dataset.gfixAutoExpanded = '1';
-                        expandBtn.click();
-                    }
-                }
-            }
             syncSidebarResizer();
-            syncFabToastPosition();
-            document.querySelectorAll('[data-gfix-quota-banner="1"]').forEach((n) => n.removeAttribute('data-gfix-quota-banner'));
-            document.querySelectorAll('[data-gfix-quota-banner="__skip__"]').forEach((n) => {
-                if (!n.closest('[data-chat-composer-dock]')) n.removeAttribute('data-gfix-quota-banner');
-            });
-            const chatAreaForBanner = getChatArea();
-            const pillForBanner = document.querySelector('[data-gfix-composer-pill="1"]');
-            const pillRect = pillForBanner ? pillForBanner.getBoundingClientRect() : null;
-            if (chatAreaForBanner && pillRect) {
-                for (const node of chatAreaForBanner.querySelectorAll('div, section')) {
-                    if (node === pillForBanner || node.contains(pillForBanner) || pillForBanner.contains(node)) continue;
-                    if (node.closest('article, [data-test-id="model-response"], [data-test-id="user-query"], [data-testid="code-block"], #gfix-usage-bar')) continue;
-                    const txt = (node.textContent || '').trim();
-                    if (!txt || txt.length > 120) continue;
-                    if (!/已达到限额|用量限额所剩不多|重置时间/.test(txt)) continue;
-                    const r = node.getBoundingClientRect();
-                    if (r.height < 24 || r.height > 56 || r.width > 900) continue;
-                    if (r.bottom <= pillRect.top + 28 && pillRect.top - r.bottom <= 80) {
-                        let bannerHost = node;
-                        if (node.parentElement && !node.parentElement.closest('article, [data-chat-scrollport], #gfix-usage-bar')) {
-                            const pr = node.parentElement.getBoundingClientRect();
-                            if (pr.height <= 96 && pr.bottom <= pillRect.top + 32) {
-                                bannerHost = node.parentElement;
-                            }
-                        }
-                        bannerHost.setAttribute('data-gfix-quota-banner', '1');
-                    }
-                }
-            }
+            syncTurnsAndDial();
+            updateFloatingCollapsePill();
         });
         window.addEventListener('mouseup', () => {
             if (!isResizingSidebar) return;
@@ -1948,6 +2866,7 @@ function boot() {
     }
     function stripBottomScrimShadows(chatArea, inputBox) {
         if (!inputBox) return;
+        if (!document.documentElement.classList.contains('gfix-in-chat')) return;
         const dock = inputBox.closest('[data-chat-composer-dock]');
         let pill = (dock || chatArea).querySelector('[data-gfix-composer-pill="1"]');
         if (!pill) {
@@ -2013,8 +2932,10 @@ function boot() {
                 continue;
             }
             const r = d.getBoundingClientRect();
-            if (r.height === 0 || r.bottom < window.innerHeight - 260) continue;
+            if (r.height === 0 || r.height > 260 || r.bottom < window.innerHeight - 260) continue;
+            if (d.querySelector('img, picture, video, canvas')) continue;
             const st = getComputedStyle(d);
+            if (st.backgroundImage && st.backgroundImage.includes('url(')) continue;
             if (
                 (st.backgroundImage && st.backgroundImage.includes('gradient')) ||
                 (st.maskImage && st.maskImage !== 'none') ||
@@ -2175,6 +3096,7 @@ function boot() {
         document.body.appendChild(dialWrapEl);
         previewEl = el('div', { id: 'gfix-dial-preview' });
         document.body.appendChild(previewEl);
+        GM_addValueChangeListener(DIAL_SIDE_KEY, () => syncTurnsAndDial());
     }
     function stepTurnByWheel(deltaY) {
         const now = Date.now();
@@ -2225,6 +3147,67 @@ function boot() {
         }
         return turns;
     }
+    function getDialSide() {
+        return GM_getValue(DIAL_SIDE_KEY, 'left') === 'right' ? 'right' : 'left';
+    }
+    function setDialGutterMode(mode) {
+        const cur = document.documentElement.getAttribute('data-gfix-dial-gutter') || '';
+        if (cur === mode) return;
+        if (mode) {
+            document.documentElement.setAttribute('data-gfix-dial-gutter', mode);
+        } else {
+            document.documentElement.removeAttribute('data-gfix-dial-gutter');
+        }
+    }
+    function getResponseColumnBounds(chatArea, chatRect, sideRight) {
+        const lefts = [];
+        const rights = [];
+        const maxColW = chatRect.width > 980 ? Math.min(980, chatRect.width - 64) : Math.max(300, chatRect.width - 24);
+        const minValidLeft = sideRight + 4;
+        const maxValidRight = chatRect.right - 10;
+        const collect = (node) => {
+            if (!node) return;
+            const r = node.getBoundingClientRect();
+            if (r.width < 200 || r.height === 0) return;
+            if (r.width > maxColW) return;
+            if (r.left < minValidLeft || r.right > maxValidRight) return;
+            lefts.push(r.left);
+            rights.push(r.right);
+        };
+        [
+            document.querySelector('[data-gfix-composer-pill="1"]'),
+            document.querySelector('div[data-chat-composer-dock] > div[style*="--x-maxWidth"]'),
+        ].forEach(collect);
+        document.querySelectorAll('[data-testid="code-block"], [data-test-id="code-block"], code-block').forEach((cb) => {
+            if (cb.closest('bard-sidenav, [data-test-id="side-nav"]')) return;
+            collect(cb);
+        });
+        document.querySelectorAll('section[data-test-id="model-response"], [data-test-id="model-response"]').forEach((sec) => {
+            const sr = sec.getBoundingClientRect();
+            if (sr.height === 0) return;
+            if (sr.width >= 200 && sr.width <= maxColW && sr.left >= minValidLeft && sr.right <= maxValidRight) {
+                lefts.push(sr.left);
+                rights.push(sr.right);
+                return;
+            }
+            const inners = sec.querySelectorAll('[data-testid="chat-response-action-bar"], p, h1, h2, h3, ul, ol');
+            let picked = 0;
+            for (const inner of inners) {
+                collect(inner);
+                picked++;
+                if (picked >= 4) break;
+            }
+        });
+        let left = lefts.length > 0 ? Math.min(...lefts) : null;
+        let right = rights.length > 0 ? Math.max(...rights) : null;
+        if (left !== null && (right === null || (chatRect.width > 980 && right - left > 1020))) {
+            const mirroredRight = Math.round(chatRect.left + chatRect.right - left);
+            if (mirroredRight > left + 260 && mirroredRight < maxValidRight) {
+                right = mirroredRight;
+            }
+        }
+        return { left, right };
+    }
     let lastDialScrollIdx = -1;
     function syncTurnsAndDial() {
         if (!dialWrapEl || !dialEl) return;
@@ -2235,20 +3218,64 @@ function boot() {
         if (!chatRect || turns.length === 0 || chatRect.width < 320) {
             dialWrapEl.classList.remove('visible');
             if (previewEl) previewEl.classList.remove('show');
+            setDialGutterMode('');
         } else {
             dialWrapEl.classList.add('visible');
+            const side = getDialSide();
+            const needGutter = side === 'right' ? chatRect.width < 860 : chatRect.width < 840;
+            setDialGutterMode(needGutter ? side : '');
             const sideNavForDial = document.querySelector('[data-test-id="side-nav"]') || document.querySelector('bard-sidenav');
             const sideRight = sideNavForDial ? sideNavForDial.getBoundingClientRect().right : 0;
-            const dialLeft = Math.max(Math.round(chatRect.left + 2), Math.round(sideRight + 4));
-            dialWrapEl.style.left = `${dialLeft}px`;
-            const topPx = 12;
-            const bottomLimit = Math.round(window.innerHeight - 14);
+            const bounds = getResponseColumnBounds(chatArea, chatRect, sideRight);
+            let dialLeft;
+            let isTight = false;
+            if (side === 'right') {
+                const sp = getScrollport();
+                const spRect = sp ? sp.getBoundingClientRect() : chatRect;
+                const sbReserve = 12;
+                const maxRightEdge = Math.min(window.innerWidth - sbReserve, Math.round(spRect.right - sbReserve));
+                const colRight = bounds.right;
+                const rawGap = colRight !== null ? maxRightEdge - colRight : 0;
+                isTight = needGutter || (colRight !== null && rawGap > 0 && rawGap < 44);
+                dialWrapEl.classList.toggle('gfix-dial-tight', isTight);
+                const dialW = Math.max(isTight ? 20 : 26, Math.ceil(dialWrapEl.getBoundingClientRect().width) || (isTight ? 22 : 28));
+                const outerX = Math.max(sideRight + 8, maxRightEdge - dialW);
+                if (colRight !== null) {
+                    const innerX = Math.round(colRight + 18);
+                    const t = Math.max(0, Math.min(1, (rawGap - 88) / 72));
+                    dialLeft = Math.round(outerX + (innerX - outerX) * t);
+                    dialLeft = Math.min(outerX, Math.max(Math.round(colRight + 4), dialLeft));
+                    dialLeft = Math.min(outerX, dialLeft);
+                } else {
+                    dialLeft = outerX;
+                }
+            } else {
+                const colLeft = bounds.left;
+                const rawGap = colLeft !== null ? colLeft - sideRight : 0;
+                isTight = needGutter || (colLeft !== null && rawGap > 0 && rawGap < 44);
+                dialWrapEl.classList.toggle('gfix-dial-tight', isTight);
+                const dialW = Math.max(isTight ? 20 : 26, Math.ceil(dialWrapEl.getBoundingClientRect().width) || (isTight ? 22 : 28));
+                const outerX = sideRight > 0 ? Math.round(sideRight + 5) : 5;
+                if (colLeft !== null) {
+                    const innerX = Math.round(colLeft - dialW - 18);
+                    const t = Math.max(0, Math.min(1, (rawGap - 88) / 72));
+                    dialLeft = Math.round(outerX + (innerX - outerX) * t);
+                    dialLeft = Math.max(Math.max(4, Math.round(sideRight + 3)), Math.min(Math.round(colLeft - dialW - 4), dialLeft));
+                } else {
+                    dialLeft = outerX;
+                }
+            }
+            const leftStr = `${Math.max(4, dialLeft)}px`;
+            if (dialWrapEl.style.left !== leftStr) {
+                dialWrapEl.style.left = leftStr;
+            }
             const controlsEl = document.getElementById('gfix-dial-controls');
             const controlsH = controlsEl ? Math.ceil(controlsEl.getBoundingClientRect().height) : 84;
-            const availDialH = Math.max(48, bottomLimit - topPx - controlsH - 10);
-            dialWrapEl.style.top = `${topPx}px`;
-            dialWrapEl.style.maxHeight = `${Math.max(120, bottomLimit - topPx)}px`;
-            dialEl.style.maxHeight = `${availDialH}px`;
+            const availDialH = Math.max(64, Math.round(window.innerHeight - 28 - controlsH - 8));
+            const maxHStr = `${availDialH}px`;
+            if (dialEl.style.maxHeight !== maxHStr) {
+                dialEl.style.maxHeight = maxHStr;
+            }
         }
         const sig = turns.map((t) => `${t.qText.slice(0, 18)}|${t.aText.slice(0, 18)}`).join('||');
         if (sig !== lastTurnSig) {
@@ -2282,7 +3309,11 @@ function boot() {
         if (!turn || !previewEl) return;
         const r = hitEl.getBoundingClientRect();
         const maxBottom = window.innerHeight - 16;
-        const left = Math.round(r.right + 12);
+        const previewW = Math.min(320, window.innerWidth - 80);
+        const preferLeft = getDialSide() === 'right' || r.right + 12 + previewW > window.innerWidth - 12;
+        const left = preferLeft
+            ? Math.max(12, Math.round(r.left - previewW - 12))
+            : Math.min(window.innerWidth - previewW - 12, Math.round(r.right + 12));
         const top = Math.max(12, Math.min(Math.max(12, maxBottom - 96), Math.round(r.top - 14)));
         previewEl.style.left = `${left}px`;
         previewEl.style.top = `${top}px`;
@@ -2301,6 +3332,8 @@ function boot() {
         scrollRaf = requestAnimationFrame(() => {
             scrollRaf = 0;
             updateActiveTurnIndex();
+            updateFloatingCollapsePill();
+            checkPersistentDoneAtBottom();
         });
     }
     function updateActiveTurnIndex() {
@@ -2391,9 +3424,258 @@ function boot() {
             footerRow.insertAdjacentElement('afterend', usageBarEl);
         }
     }
+    function formatResetFromIso(isoStr) {
+        if (!isoStr) return '';
+        const ms = Date.parse(String(isoStr));
+        if (Number.isNaN(ms) || ms <= 0) return '';
+        const d = new Date(ms);
+        const now = new Date();
+        const sameDay =
+            d.getFullYear() === now.getFullYear() &&
+            d.getMonth() === now.getMonth() &&
+            d.getDate() === now.getDate();
+        try {
+            if (IS_ZH) {
+                const timeStr = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+                if (sameDay) return `${I18N.resetPrefix}${timeStr}`;
+                const dateStr = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric' }).format(d);
+                return `${I18N.resetPrefix}${dateStr} ${timeStr}`;
+            }
+            const timeStr = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }).format(d);
+            if (sameDay) return `Resets at ${timeStr}`;
+            const dateStr = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(d);
+            return `Resets ${dateStr} at ${timeStr}`;
+        } catch (_e) {
+            return `${I18N.resetPrefix}${d.toLocaleString()}`;
+        }
+    }
+    function parseGqlJsonChunks(rawText) {
+        const cleaned = String(rawText || '').replace(/^\)\]\}'\s*/, '').trim();
+        if (!cleaned) return [];
+        try {
+            const parsed = JSON.parse(cleaned);
+            return Array.isArray(parsed) ? parsed : [parsed];
+        } catch (_e) {}
+        const chunks = [];
+        for (const line of cleaned.split('\n')) {
+            const t = line.trim();
+            if (!t || (t[0] !== '{' && t[0] !== '[')) continue;
+            try {
+                const p = JSON.parse(t);
+                if (Array.isArray(p)) chunks.push(...p);
+                else chunks.push(p);
+            } catch (_e2) {}
+        }
+        return chunks;
+    }
+    function findUsagePoolsInObject(node, depth = 0) {
+        if (depth > 18 || node === null || node === undefined) return null;
+        if (Array.isArray(node)) {
+            for (const item of node) {
+                const found = findUsagePoolsInObject(item, depth + 1);
+                if (found) return found;
+            }
+            return null;
+        }
+        if (typeof node === 'object') {
+            if (node.getUsageInfo && Array.isArray(node.getUsageInfo.pools)) {
+                const valid = node.getUsageInfo.pools.filter(
+                    (p) => p && typeof p === 'object' && (p.poolType === 'GXU_FIVE_HOURLY' || p.poolType === 'GXU_WEEKLY' || typeof p.percentageUsed === 'number')
+                );
+                if (valid.length > 0) return valid;
+            }
+            for (const [k, v] of Object.entries(node)) {
+                if (/extra_usage/i.test(k)) continue;
+                const found = findUsagePoolsInObject(v, depth + 1);
+                if (found) return found;
+            }
+        }
+        return null;
+    }
+    function poolsToUsageItems(pools) {
+        if (!Array.isArray(pools) || pools.length === 0) return [];
+        const rank = (t) => (t === 'GXU_FIVE_HOURLY' ? 0 : t === 'GXU_WEEKLY' ? 1 : 2);
+        const stdPools = pools.filter((p) => p && typeof p === 'object' && (p.poolType === 'GXU_FIVE_HOURLY' || p.poolType === 'GXU_WEEKLY'));
+        const basePools = stdPools.length > 0 ? stdPools : pools.filter((p) => p && typeof p === 'object' && typeof p.percentageUsed === 'number');
+        const sorted = [...basePools].sort((a, b) => rank(a.poolType) - rank(b.poolType));
+        const items = [];
+        const seen = new Set();
+        for (const p of sorted) {
+            const pt = String(p.poolType || '');
+            if (pt && seen.has(pt)) continue;
+            if (pt) seen.add(pt);
+            const rawPct = typeof p.percentageUsed === 'number' ? p.percentageUsed : parseFloat(p.percentageUsed);
+            if (Number.isNaN(rawPct)) continue;
+            const scaled = rawPct <= 1 ? rawPct * 100 : rawPct;
+            const pct = Math.max(0, Math.min(100, Math.round(scaled * 10) / 10));
+            const refreshIso = p.gxu?.windowRefreshesAt || p.windowRefreshesAt || p.resetsAt || '';
+            const resetAtMs = refreshIso ? Date.parse(String(refreshIso)) : 0;
+            const label =
+                pt === 'GXU_FIVE_HOURLY'
+                    ? I18N.currentUsage
+                    : pt === 'GXU_WEEKLY'
+                    ? I18N.weeklyLimit
+                    : items.length === 0
+                    ? I18N.currentUsage
+                    : I18N.weeklyLimit;
+            items.push({
+                poolType: pt,
+                label,
+                percent: pct,
+                isRemaining: false,
+                valueText: `${Math.round(pct)}%`,
+                resetText: formatResetFromIso(refreshIso),
+                resetAtMs: Number.isNaN(resetAtMs) ? 0 : resetAtMs,
+            });
+        }
+        return items;
+    }
+    async function fetchUsageByGraphQL(querySig) {
+        if (!querySig) return { ok: false, items: [], status: 0 };
+        try {
+            const q = new URLSearchParams({
+                query_signature: querySig,
+                variables: JSON.stringify(USAGE_GQL_VARS),
+            });
+            const res = await fetch(`/_/BardChatUi/graphql/schemas/GEMINI_WEB_GRAPHQL/executeQuery?${q.toString()}`, {
+                method: 'GET',
+                credentials: 'include',
+                headers: { accept: 'application/json' },
+            });
+            if (!res.ok) return { ok: false, items: [], status: res.status };
+            const text = await res.text();
+            const chunks = parseGqlJsonChunks(text);
+            const pools = findUsagePoolsInObject(chunks);
+            const items = poolsToUsageItems(pools);
+            return { ok: items.length > 0, items, status: res.status };
+        } catch (e) {
+            log('fetchUsageByGraphQL failed:', e);
+            return { ok: false, items: [], status: 0 };
+        }
+    }
+    function extractBalancedJsonArray(str, openIdx) {
+        if (openIdx < 0 || str[openIdx] !== '[') return '';
+        let depth = 0;
+        let inStr = false;
+        let esc = false;
+        const limit = Math.min(str.length, openIdx + 8000);
+        for (let i = openIdx; i < limit; i++) {
+            const ch = str[i];
+            if (inStr) {
+                if (esc) esc = false;
+                else if (ch === '\\') esc = true;
+                else if (ch === '"') inStr = false;
+                continue;
+            }
+            if (ch === '"') inStr = true;
+            else if (ch === '[') depth++;
+            else if (ch === ']') {
+                depth--;
+                if (depth === 0) return str.slice(openIdx, i + 1);
+            }
+        }
+        return '';
+    }
+    function parsePoolsFromUsageHtml(html) {
+        const variants = [String(html || '')];
+        variants.push(variants[0].replace(/\\"/g, '"').replace(/\\\//g, '/'));
+        for (const text of variants) {
+            const re = /"pools"\s*:\s*\[/g;
+            let m;
+            while ((m = re.exec(text))) {
+                const arrStr = extractBalancedJsonArray(text, m.index + m[0].length - 1);
+                if (!arrStr || !/GXU_FIVE_HOURLY|GXU_WEEKLY|percentageUsed/.test(arrStr)) continue;
+                try {
+                    const arr = JSON.parse(arrStr);
+                    const items = poolsToUsageItems(arr);
+                    if (items.length > 0) return items;
+                } catch (_e) {}
+            }
+        }
+        return [];
+    }
+    function extractCandidateGqlSigs(text) {
+        const unesc = String(text || '').replace(/\\"/g, '"').replace(/\\\//g, '/');
+        const sigs = [];
+        const seen = new Set();
+        const add = (s) => {
+            if (!s || seen.has(s)) return;
+            seen.add(s);
+            sigs.push(s);
+        };
+        const nearRe = /(?:UsagePage|usageLimits|includeUsageLimits|sections:1)[^"'\n]{0,180}(2\/[A-Za-z0-9+/]{30,64}=)/gi;
+        let m;
+        while ((m = nearRe.exec(unesc))) add(m[1]);
+        const anyRe = /"(2\/[A-Za-z0-9+/]{35,64}=)"/g;
+        while ((m = anyRe.exec(unesc))) {
+            add(m[1]);
+            if (sigs.length >= 16) break;
+        }
+        return sigs;
+    }
+    async function autoHealGraphQLUsage() {
+        try {
+            const res = await fetch('/usage', { credentials: 'include' });
+            if (!res.ok) return { ok: false, items: [], sig: '' };
+            const html = await res.text();
+            const ssrItems = parsePoolsFromUsageHtml(html);
+            const sigCandidates = extractCandidateGqlSigs(html);
+            const bundleMatches = html.match(/https:\/\/(?:gemini|www)\.gstatic\.com\/[^"'\s<>]*UsagePage[^"'\s<>]*\.js/gi) || [];
+            for (const bundleUrl of [...new Set(bundleMatches)].slice(0, 3)) {
+                try {
+                    const bRes = await fetch(bundleUrl);
+                    if (bRes.ok) {
+                        const bTxt = await bRes.text();
+                        for (const s of extractCandidateGqlSigs(bTxt)) {
+                            if (!sigCandidates.includes(s)) sigCandidates.unshift(s);
+                        }
+                    }
+                } catch (_e) {}
+            }
+            for (const sig of sigCandidates.slice(0, 10)) {
+                const probe = await fetchUsageByGraphQL(sig);
+                if (probe.ok && probe.items.length > 0) {
+                    GM_setValue(GQL_SIG_KEY, sig);
+                    return { ok: true, items: probe.items, sig };
+                }
+            }
+            if (ssrItems.length > 0) {
+                return { ok: true, items: ssrItems, sig: 'ssr-html' };
+            }
+        } catch (e) {
+            log('autoHealGraphQLUsage failed:', e);
+        }
+        return { ok: false, items: [], sig: '' };
+    }
     let isFetchingUsage = false;
     let activeBgTab = null;
     let activeBgTimer = 0;
+    let resetRefreshTimer = 0;
+    function scheduleResetAutoRefresh(snapshot) {
+        if (resetRefreshTimer) {
+            clearTimeout(resetRefreshTimer);
+            resetRefreshTimer = 0;
+        }
+        const items = Array.isArray(snapshot?.items) ? snapshot.items : [];
+        const now = Date.now();
+        let nextMs = Infinity;
+        for (const it of items) {
+            if (typeof it.resetAtMs === 'number' && it.resetAtMs > now && it.resetAtMs < nextMs) {
+                nextMs = it.resetAtMs;
+            }
+        }
+        if (Number.isFinite(nextMs)) {
+            const delay = nextMs - now + 5000;
+            if (delay >= 5000 && delay <= 6 * 3600 * 1000) {
+                resetRefreshTimer = setTimeout(() => {
+                    resetRefreshTimer = 0;
+                    if (document.visibilityState === 'visible') {
+                        refreshUsage(false);
+                    }
+                }, delay);
+            }
+        }
+    }
     function initUsageBar() {
         usageBarEl = el('div', {
             id: 'gfix-usage-bar',
@@ -2408,6 +3690,7 @@ function boot() {
               GM_getValue('gfix_usage_snapshot_v1', null);
         if (cached && Array.isArray(cached.items) && cached.items.length > 0) {
             renderUsageBar(cached, false);
+            scheduleResetAutoRefresh(cached);
             const ageMin = (Date.now() - (cached.updatedAt || 0)) / 60000;
             if (ageMin >= CONFIG.CACHE_TTL_MIN) {
                 refreshUsage(false);
@@ -2435,7 +3718,6 @@ function boot() {
             }
         };
         document.addEventListener('visibilitychange', checkStaleAndRefresh);
-        window.addEventListener('focus', checkStaleAndRefresh);
         let lastAutoCollapseTs = 0;
         const syncSidebarByViewport = () => {
             const now = Date.now();
@@ -2474,14 +3756,26 @@ function boot() {
         if (remain <= 40) return '#fdd663';
         return '#81c995';
     }
+    function isDirectSnapshot(snapshot) {
+        const src = String(snapshot?.source || '');
+        return src.startsWith('gql') || src.startsWith('ssr');
+    }
     function renderUsageBar(snapshot, loading, errorMsg = '') {
         if (!usageBarEl) return;
         const items = Array.isArray(snapshot?.items) ? snapshot.items.slice(0, 4) : [];
         const dotClass = loading ? 'gfix-u-dot loading' : errorMsg ? 'gfix-u-dot warn' : 'gfix-u-dot';
+        const directOk = isDirectSnapshot(snapshot);
+        const showFallbackHint = Boolean(snapshot && !directOk && !loading);
         const header = el('div', { className: 'gfix-u-header' }, [
             el('div', { className: 'gfix-u-title' }, [
                 el('span', { className: dotClass }),
                 el('span', { text: I18N.usageTitle }),
+                snapshot
+                    ? el('span', {
+                          className: `gfix-u-mode ${directOk ? 'direct' : 'fallback'}`,
+                          text: directOk ? I18N.modeDirect : I18N.modeBgTab,
+                      })
+                    : null,
             ]),
             el('div', { className: 'gfix-u-actions' }, [
                 el('span', { text: loading ? I18N.refreshing : formatTimeHM(snapshot?.updatedAt) }),
@@ -2512,9 +3806,16 @@ function boot() {
                 items.map((item) => {
                     const pct = typeof item.percent === 'number' ? Math.max(0, Math.min(100, item.percent)) : null;
                     const color = getBarColor(pct, item.isRemaining, item.valueText);
+                    const labelText =
+                        item.poolType === 'GXU_FIVE_HOURLY'
+                            ? I18N.currentUsage
+                            : item.poolType === 'GXU_WEEKLY'
+                            ? I18N.weeklyLimit
+                            : item.label;
+                    const resetDisplay = item.resetAtMs ? formatResetFromIso(new Date(item.resetAtMs).toISOString()) : item.resetText;
                     return el('div', { className: 'gfix-u-item' }, [
                         el('div', { className: 'gfix-u-row' }, [
-                            el('span', { className: 'gfix-u-label', text: item.label }),
+                            el('span', { className: 'gfix-u-label', text: labelText }),
                             el('span', {
                                 className: 'gfix-u-val',
                                 text: item.valueText || (pct !== null ? `${Math.round(pct)}%` : '--'),
@@ -2529,7 +3830,7 @@ function boot() {
                             }),
                         ])
                         : null,
-                        item.resetText ? el('div', { className: 'gfix-u-reset', text: item.resetText }) : null,
+                        resetDisplay ? el('div', { className: 'gfix-u-reset', text: resetDisplay }) : null,
                     ]);
                 })
             );
@@ -2539,17 +3840,56 @@ function boot() {
                 text: loading ? I18N.syncingBg : errorMsg || I18N.noQuotaYet,
             });
         }
-        const primary = items[0];
-        const primaryPctNum = typeof primary?.percent === 'number' ? Math.max(0, Math.min(100, primary.percent)) : null;
-        const primaryColor = getBarColor(primaryPctNum, primary?.isRemaining, primary?.valueText);
-        const isFull = Boolean(primary && ((primaryPctNum !== null && !primary.isRemaining && primaryPctNum >= 85) || /100\s*%/.test(primary.valueText || '')));
-        const miniDotStyle = loading ? {} : { backgroundColor: isFull ? '#f28b82' : primaryColor, animation: 'none' };
-        const miniLabelColor = isDarkMode() ? '#e3e3e3' : '#1f1f1f';
-        const mini = el('div', { className: 'gfix-u-mini' }, [
-            el('span', { className: dotClass, style: miniDotStyle }),
-            el('span', { text: loading ? '...' : I18N.usageTitle, style: { color: miniLabelColor } }),
+        const guideEl = showFallbackHint
+            ? el('div', {
+                  className: 'gfix-u-guide',
+                  text: I18N.guideNeedLearn,
+                  onClick: (e) => {
+                      e.stopPropagation();
+                      refreshUsage(true, true);
+                  },
+              })
+            : null;
+        const shortTag = (item, idx) => {
+            if (item.poolType === 'GXU_FIVE_HOURLY') return IS_ZH ? '日' : '5h';
+            if (item.poolType === 'GXU_WEEKLY') return IS_ZH ? '周' : 'Wk';
+            const lbl = String(item.label || '');
+            if (/周|week/i.test(lbl)) return IS_ZH ? '周' : 'Wk';
+            if (/当前|日|小时|hour|day|current/i.test(lbl)) return IS_ZH ? '日' : '5h';
+            return idx === 0 ? (IS_ZH ? '日' : '5h') : idx === 1 ? (IS_ZH ? '周' : 'Wk') : `#${idx + 1}`;
+        };
+        const miniHead = el('div', { className: 'gfix-um-head' }, [
+            el('span', { className: dotClass }),
+            el('span', { text: loading ? '...' : formatTimeHM(snapshot?.updatedAt) }),
         ]);
-        usageBarEl.replaceChildren(header, body, mini);
+        const miniItems = items.length > 0
+            ? items.map((item, idx) => {
+                  const pct = typeof item.percent === 'number' ? Math.max(0, Math.min(100, item.percent)) : null;
+                  const color = getBarColor(pct, item.isRemaining, item.valueText);
+                  const pctNumMatch = String(item.valueText || '').match(/(\d+(?:\.\d+)?)\s*%/);
+                  const shortVal = pct !== null ? `${Math.round(pct)}%` : pctNumMatch ? `${Math.round(parseFloat(pctNumMatch[1]))}%` : '--';
+                  return el('div', { className: 'gfix-um-item' }, [
+                      el('div', { className: 'gfix-um-row' }, [
+                          el('span', { className: 'gfix-um-tag', text: shortTag(item, idx) }),
+                          el('span', { className: 'gfix-um-val', text: shortVal, style: { color } }),
+                      ]),
+                      pct !== null
+                          ? el('div', { className: 'gfix-um-track' }, [
+                                el('div', { className: 'gfix-um-fill', style: { width: `${pct}%`, backgroundColor: color } }),
+                            ])
+                          : null,
+                  ]);
+              })
+            : [el('span', { className: 'gfix-um-val', text: loading ? '...' : '--' })];
+        usageBarEl.title = items.length > 0
+            ? items.map((it) => {
+                  const lbl = it.poolType === 'GXU_FIVE_HOURLY' ? I18N.currentUsage : it.poolType === 'GXU_WEEKLY' ? I18N.weeklyLimit : it.label;
+                  const rt = it.resetAtMs ? formatResetFromIso(new Date(it.resetAtMs).toISOString()) : it.resetText;
+                  return `${lbl}: ${it.valueText || (it.percent != null ? Math.round(it.percent) + '%' : '--')}${rt ? ' (' + rt + ')' : ''}`;
+              }).join('\n')
+            : I18N.usageTitle;
+        const mini = el('div', { className: 'gfix-u-mini' }, [miniHead, ...miniItems]);
+        usageBarEl.replaceChildren(...[header, body, guideEl, mini].filter(Boolean));
     }
     function closeActiveBgTab() {
         if (activeBgTimer) {
@@ -2567,16 +3907,9 @@ function boot() {
         isFetchingUsage = false;
         closeActiveBgTab();
         renderUsageBar(snapshot, false);
+        scheduleResetAutoRefresh(snapshot);
     }
-    function refreshUsage(manual = false) {
-        if (isFetchingUsage) return;
-        const now = Date.now();
-        const lockTs = GM_getValue(LOCK_KEY, 0);
-        if (!manual && now - lockTs < 20000) return;
-        isFetchingUsage = true;
-        GM_setValue(LOCK_KEY, now);
-        const existing = GM_getValue(STORAGE_KEY, null);
-        renderUsageBar(existing, true);
+    function openUsageBgTabFallback(now, existing) {
         closeActiveBgTab();
         try {
             activeBgTab = GM_openInTab(`${CONFIG.USAGE_URL}#${BG_HASH_FLAG}&t=${now}`, {
@@ -2599,36 +3932,87 @@ function boot() {
             renderUsageBar(latest, false, latest?.items?.length ? '' : I18N.timeoutRetry);
         }, CONFIG.BG_SYNC_TIMEOUT_MS);
     }
+    async function refreshUsage(manual = false, forceReprobe = false) {
+        if (isFetchingUsage) return;
+        const now = Date.now();
+        const lockTs = GM_getValue(LOCK_KEY, 0);
+        if (!manual && !forceReprobe && now - lockTs < 15000) return;
+        isFetchingUsage = true;
+        GM_setValue(LOCK_KEY, now);
+        const existing = GM_getValue(STORAGE_KEY, null);
+        renderUsageBar(existing, true);
+        const savedSig = forceReprobe ? '' : String(GM_getValue(GQL_SIG_KEY, '') || '');
+        const sigQueue = [];
+        if (savedSig) sigQueue.push(savedSig);
+        if (!sigQueue.includes(DEFAULT_GQL_SIG)) sigQueue.push(DEFAULT_GQL_SIG);
+        for (const sig of sigQueue) {
+            const direct = await fetchUsageByGraphQL(sig);
+            if (direct.ok && direct.items.length > 0) {
+                GM_setValue(GQL_SIG_KEY, sig);
+                const snap = {
+                    items: direct.items,
+                    updatedAt: Date.now(),
+                    source: 'gql-direct',
+                };
+                GM_setValue(STORAGE_KEY, snap);
+                GM_setValue(LOCK_KEY, 0);
+                finishBgSync(snap);
+                return;
+            }
+        }
+        const healed = await autoHealGraphQLUsage();
+        if (healed.ok && healed.items.length > 0) {
+            const snap = {
+                items: healed.items,
+                updatedAt: Date.now(),
+                source: healed.sig === 'ssr-html' ? 'ssr-direct' : 'gql-healed',
+            };
+            GM_setValue(STORAGE_KEY, snap);
+            GM_setValue(LOCK_KEY, 0);
+            finishBgSync(snap);
+            return;
+        }
+        openUsageBgTabFallback(now, existing);
+    }
     function runUsageScraper(isBgSync) {
         let done = false;
         let mo = null;
         let timer = 0;
+        const finishScrape = (items, source) => {
+            if (done) return;
+            done = true;
+            if (mo) mo.disconnect();
+            if (timer) clearInterval(timer);
+            const payload = {
+                items,
+                updatedAt: Date.now(),
+                source,
+            };
+            GM_setValue(STORAGE_KEY, payload);
+            GM_setValue(LOCK_KEY, 0);
+            if (isBgSync) {
+                setTimeout(() => {
+                    try {
+                        window.close();
+                    } catch (_e) {}
+                }, 150);
+            }
+        };
         const tryScrape = () => {
             if (done || !document.body) return;
             const items = parseUsageFromDocument(document);
             if (items.length > 0) {
-                done = true;
-                if (mo) mo.disconnect();
-                if (timer) clearInterval(timer);
-                const payload = {
-                    items,
-                    updatedAt: Date.now(),
-                    source: isBgSync ? 'bg-tab' : 'manual-tab',
-                };
-                GM_setValue(STORAGE_KEY, payload);
-                GM_setValue(LOCK_KEY, 0);
-                if (isBgSync) {
-                    setTimeout(() => {
-                        try {
-                            window.close();
-                        } catch (_e) {}
-                    }, 150);
-                }
+                finishScrape(items, isBgSync ? 'bg-tab' : 'manual-tab');
             }
         };
-        const start = () => {
+        const start = async () => {
             if (!document.body) {
                 setTimeout(start, 80);
+                return;
+            }
+            const direct = await fetchUsageByGraphQL(String(GM_getValue(GQL_SIG_KEY, '') || DEFAULT_GQL_SIG));
+            if (direct.ok && direct.items.length > 0) {
+                finishScrape(direct.items, 'gql-direct');
                 return;
             }
             tryScrape();
@@ -2649,7 +4033,7 @@ function boot() {
                         } catch (_e) {}
                     }
                 }
-            }, 600);
+            }, 500);
         };
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', start, { once: true });
@@ -2786,11 +4170,19 @@ function boot() {
     }
     function registerMenuCommands() {
         GM_registerMenuCommand(I18N.menuSyncNow, () => refreshUsage(true));
+        GM_registerMenuCommand(I18N.menuRelearnRpc, () => refreshUsage(true, true));
+        GM_registerMenuCommand(I18N.menuToggleDialSide, () => {
+            const next = getDialSide() === 'right' ? 'left' : 'right';
+            GM_setValue(DIAL_SIDE_KEY, next);
+            syncTurnsAndDial();
+            showDoneToast(next === 'right' ? I18N.dialMovedRight : I18N.dialMovedLeft, true);
+        });
         GM_registerMenuCommand(I18N.menuToggleTopRight, () => {
             document.documentElement.classList.toggle('gfix-show-topright');
         });
         GM_registerMenuCommand(I18N.menuClearCache, () => {
             GM_setValue(STORAGE_KEY, null);
+            GM_setValue(GQL_SIG_KEY, '');
             GM_setValue(LOCK_KEY, 0);
             renderUsageBar(null, false, I18N.clearedClickSync);
         });
@@ -2804,15 +4196,21 @@ function boot() {
             }
             if (bardSide) bardSide.style.removeProperty('width');
             syncSidebarResizer();
+            syncTurnsAndDial();
             syncFabToastPosition();
         });
     }
-    function debugDumpUsageDOM(doc) {
-        const parsed = parseUsageFromDocument(doc);
+    async function debugDumpUsageDOM(doc) {
+        const sig = String(GM_getValue(GQL_SIG_KEY, '') || DEFAULT_GQL_SIG);
+        const direct = await fetchUsageByGraphQL(sig);
+        const domParsed = parseUsageFromDocument(doc);
+        const items = direct.ok ? direct.items : domParsed;
+        const info = direct.ok ? `OK (sig=${sig.slice(0, 14)}...)` : `MISS (status=${direct.status})`;
         console.group(I18N.debugGroup);
-        console.log('Parsed items:', parsed);
+        console.log('GraphQL direct:', direct);
+        console.log('DOM parsed:', domParsed);
         console.groupEnd();
-        alert(I18N.debugAlert(parsed.length, parsed.map((i) => `${i.label} ${i.valueText}`).join(' / ')));
+        alert(I18N.debugAlert(items.length, items.map((i) => `${i.label} ${i.valueText}`).join(' / '), info));
     }
     setInterval(() => {
         const secs = document.querySelectorAll('section[data-test-id="model-response"]');
