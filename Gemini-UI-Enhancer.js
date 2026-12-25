@@ -2,7 +2,7 @@
 // @name         Gemini UI Enhancer: Turn Navigator, Usage Bar & Code Collapse
 // @name:zh-CN   Gemini 界面优化：对话刻度尺、用量监控与代码折叠
 // @namespace    https://greasyfork.org/users/100108
-// @version      1.7.0
+// @version      1.7.2
 // @description  Enhances Gemini web UI with local sidebar folders (drag/filter/JSON backup), resizable sidebar, left/right turn dial with search & MD/TXT export, widescreen & UI settings (code fold lines, Ctrl+Enter, anti-auto-scroll, L3 long-chat slimming), GraphQL usage monitor, and composer quick-clear toolbar.
 // @description:zh-CN  优化 Gemini 网页界面：侧栏本地文件夹分组（拖拽归类/过滤/JSON备份）与宽度调节、左右自适应对话刻度尺（搜索/加载历史/导出MD与TXT）、宽屏与界面设置（代码折叠/Ctrl+Enter/防自动滚底/长对话精简）、GraphQL用量直连监控与输入框底栏快捷清空。
 // @author       unfly
@@ -20,7 +20,7 @@
 // @connect      googleusercontent.com
 // @connect      google.com
 // @license      MIT
-// @homepage     https://greasyfork.org/scripts/612632-gemini-ui-enhancer-turn-navigator-usage-bar-code-collapse
+// @homepage     https://github.com/unfly93/unfly-userscripts
 // @supportURL   https://github.com/unfly93/unfly-userscripts/issues
 // ==/UserScript==
 (function () {
@@ -92,6 +92,7 @@
                   navImages: '图片',
                   navLibrary: '库',
                   navScheduled: '已安排',
+                  navCustomize: '自定义',
                   navStudents: '学生',
                   navNewNotebook: '新建笔记本',
                   navMoreOptions: '更多选项...',
@@ -240,6 +241,7 @@
                   navImages: 'Images',
                   navLibrary: 'Library',
                   navScheduled: 'Scheduled',
+                  navCustomize: 'Customize',
                   navStudents: 'Students',
                   navNewNotebook: 'New notebook',
                   navMoreOptions: 'More options...',
@@ -6500,14 +6502,15 @@ html.gfix-in-chat div[data-chat-composer-dock] {
         return null;
     }
     function findSideNavNativeMoreBtn(sideNav) {
-        const direct = sideNav.querySelector('button[aria-label*="更多导航"], button[aria-label*="More" i], button[aria-label*="更多"]');
-        if (direct && !direct.closest('#gfix-more-btn, [data-test-id="conversation-actions-menu-icon-button"], [role="listitem"]')) {
-            return direct;
+        const excludeSel = '#gfix-more-btn, [data-test-id="conversation-actions-menu-icon-button"], [role="listitem"], [data-test-id="conversation"], #gfix-usage-bar, #gfix-folders-sec';
+        for (const btn of sideNav.querySelectorAll('button[aria-label*="更多导航"], button[aria-label*="More" i], button[aria-label*="更多"]')) {
+            if (btn.id === 'gfix-more-btn' || btn.closest(excludeSel)) continue;
+            return btn;
         }
         for (const btn of sideNav.querySelectorAll('button')) {
-            if (btn.id === 'gfix-more-btn' || btn.closest('[role="listitem"], #gfix-usage-bar')) continue;
+            if (btn.id === 'gfix-more-btn' || btn.closest(excludeSel)) continue;
             const txt = (btn.textContent || '').replace(/\s+/g, ' ').trim();
-            if (/^(?:更多|More)$/i.test(txt)) return btn;
+            if (/^(?:more_horiz\s*)?(?:更多|More)$/i.test(txt)) return btn;
         }
         return null;
     }
@@ -6606,8 +6609,21 @@ html.gfix-in-chat div[data-chat-composer-dock] {
         morePopoverEl.classList.remove('open');
         moreBtnEl.classList.remove('open');
     }
+    function extractCleanNavLabel(node) {
+        if (!node) return '';
+        const clone = node.cloneNode(true);
+        clone.querySelectorAll('mat-icon, svg, [aria-hidden="true"], .material-symbols-outlined, .google-symbols, kbd').forEach((n) => n.remove());
+        let txt = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+        txt = txt.replace(/^[a-z0-9_]+(?=[A-Z\u4e00-\u9fff])/g, '').trim();
+        if (!txt) {
+            txt = (node.getAttribute('aria-label') || node.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+        }
+        return txt;
+    }
     function buildMorePopoverItems() {
         const sideNav = document.querySelector('[data-test-id="side-nav"]') || document;
+        const otherMenu = findSideNavSecondaryMenu(sideNav);
+        const nativeMore = findSideNavNativeMoreBtn(otherMenu || sideNav);
         const nodes = [];
         const addedTargets = new Set();
         const pushEntry = (label, iconFn, target) => {
@@ -6632,13 +6648,21 @@ html.gfix-in-chat div[data-chat-composer-dock] {
         const entries = [
             { label: I18N.navLibrary, icon: ICONS.library, sel: 'a[href*="/library"]' },
             { label: I18N.navScheduled, icon: ICONS.scheduled, sel: 'a[href*="/scheduled"]' },
+            { label: I18N.navCustomize, icon: ICONS.settings, sel: 'a[href*="/customize"]' },
             { label: I18N.navStudents, icon: ICONS.students, sel: 'a[href*="/students"]' },
             { label: I18N.navNewNotebook, icon: ICONS.notebook, sel: 'a[href*="/notebooks/create"]' },
         ];
         for (const item of entries) {
             pushEntry(item.label, item.icon, sideNav.querySelector(item.sel));
         }
-        const nativeMore = findSideNavNativeMoreBtn(sideNav);
+        if (otherMenu) {
+            for (const item of otherMenu.querySelectorAll('a, button')) {
+                if (item === nativeMore || item.id === 'gfix-more-btn' || addedTargets.has(item)) continue;
+                const label = extractCleanNavLabel(item);
+                if (!label) continue;
+                pushEntry(label, ICONS.library, item);
+            }
+        }
         if (nativeMore) {
             if (nodes.length > 0) nodes.push(el('div', { className: 'gfix-pop-sep' }));
             nodes.push(
