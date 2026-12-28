@@ -2,7 +2,7 @@
 // @name         Gemini UI Enhancer: Turn Navigator, Usage Bar & Code Collapse
 // @name:zh-CN   Gemini 界面优化：对话刻度尺、用量监控与代码折叠
 // @namespace    https://greasyfork.org/users/100108
-// @version      1.7.6
+// @version      1.7.8-gb
 // @description  Enhances Gemini web UI with local sidebar folders (drag/filter/JSON backup), resizable sidebar, left/right turn dial with search & MD/TXT export, widescreen & UI settings (code fold lines, Ctrl+Enter, anti-auto-scroll, L3 long-chat slimming), GraphQL usage monitor, and composer quick-clear toolbar.
 // @description:zh-CN  优化 Gemini 网页界面：侧栏本地文件夹分组（拖拽归类/过滤/JSON备份）与宽度调节、左右自适应对话刻度尺（搜索/加载历史/导出MD与TXT）、宽屏与界面设置（代码折叠/Ctrl+Enter/防自动滚底/长对话精简）、GraphQL用量直连监控与输入框底栏快捷清空。
 // @author       unfly
@@ -32,6 +32,67 @@
         workspaceRequest: { recommendationsForSurfaceRequests: [] },
         includeUsageLimits: true,
     };
+    // --- Gemini Bridge Compatibility Helpers ---
+    const GB_IGNORE_SEL =
+        '[data-gemini-bridge-host], [data-gb-inline-progress="1"], [data-gb-file-cards="1"], [data-gb-file-cards-hidden="1"], [data-gb-native-steps-hidden="1"], [data-gb-hijacked], .gb-path-reveal-btn, .gb-path-reveal-toast, .gb-file-cards, .gb-inline-progress';
+    function isGeminiBridgeNode(node) {
+        if (!node || node.nodeType !== 1) return false;
+        return Boolean(node.matches?.(GB_IGNORE_SEL) || node.closest?.(GB_IGNORE_SEL));
+    }
+    function isGbFilesCodeBlock(node) {
+        if (!node || node.nodeType !== 1) return false;
+        if (node.getAttribute('data-gb-file-cards-hidden') === '1' || node.closest?.('[data-gb-file-cards-hidden="1"]')) {
+            return true;
+        }
+        const tag = node.tagName.toLowerCase();
+        if (tag !== 'pre' && !node.matches?.('[data-testid="code-block"], [data-test-id="code-block"], code-block')) {
+            return false;
+        }
+        const codeNode = tag === 'pre' ? node.querySelector('code') || node : node.querySelector('pre code, pre');
+        const txt = (codeNode?.textContent || '').trimStart();
+        return txt.startsWith('GB_FILES_V1\n') || txt.startsWith('GB_FILES_V1\r\n') || txt === 'GB_FILES_V1';
+    }
+    let gbHostResizeObserver = null;
+    let gbObservedHosts = new WeakSet();
+    let gbLastClearanceVal = '';
+    function syncGeminiBridgeCompat() {
+        const topHost = document.querySelector('[data-gemini-bridge-host="top"]');
+        const bottomHost = document.querySelector('[data-gemini-bridge-host="bottom"]');
+        const hasGb = Boolean(topHost || bottomHost);
+        const root = document.documentElement;
+        if (root.classList.contains('gfix-has-gb') !== hasGb) {
+            root.classList.toggle('gfix-has-gb', hasGb);
+        }
+        if (!hasGb) {
+            if (root.style.getPropertyValue('--gfix-composer-pad-b')) {
+                root.style.removeProperty('--gfix-composer-pad-b');
+            }
+            return;
+        }
+        if (typeof ResizeObserver === 'function') {
+            if (!gbHostResizeObserver) {
+                gbHostResizeObserver = new ResizeObserver(() => {
+                    scheduleUI();
+                });
+            }
+            for (const host of [topHost, bottomHost]) {
+                if (host && !gbObservedHosts.has(host)) {
+                    gbObservedHosts.add(host);
+                    gbHostResizeObserver.observe(host);
+                }
+            }
+        }
+        if (root.classList.contains('gfix-in-chat') && bottomHost) {
+            const br = bottomHost.getBoundingClientRect();
+            const isBottomDocked = br.height >= 24 && br.height <= 96 && br.top > window.innerHeight * 0.55;
+            const padPx = isBottomDocked ? `${Math.max(16, Math.ceil(br.height) + 14)}px` : '16px';
+            if (root.style.getPropertyValue('--gfix-composer-pad-b') !== padPx) {
+                root.style.setProperty('--gfix-composer-pad-b', padPx);
+            }
+        } else if (root.style.getPropertyValue('--gfix-composer-pad-b')) {
+            root.style.removeProperty('--gfix-composer-pad-b');
+        }
+    }
     // --- I18n Detection & Dictionary ---
     function detectIsZh() {
         const uiProbe =
@@ -169,6 +230,10 @@
                   l3KeepTurns: (n) => `${n}轮`,
                   l3ExpandBtn: '点击展开',
                   l3CollapseBtn: '收起该轮',
+                  confirmCardTag: '工具确认',
+                  confirmCardPending: '底栏审批中',
+                  confirmCardDone: '已处理',
+                  confirmCardCollapseBtn: '收起卡片',
                   exportBtnTitle: '导出当前对话（.md / .txt）',
                   exportPopTitle: '导出当前对话',
                   exportPopInfo: (n) => `将导出当前已加载的 ${n} 轮对话（如需更早记录请先在搜索中加载）`,
@@ -318,6 +383,10 @@
                   l3KeepTurns: (n) => `${n}`,
                   l3ExpandBtn: 'Expand',
                   l3CollapseBtn: 'Collapse turn',
+                  confirmCardTag: 'Tool approval',
+                  confirmCardPending: 'In Bridge bar',
+                  confirmCardDone: 'Resolved',
+                  confirmCardCollapseBtn: 'Collapse card',
                   exportBtnTitle: 'Export conversation (.md / .txt)',
                   exportPopTitle: 'Export conversation',
                   exportPopInfo: (n) => `Exports ${n} loaded turn${n === 1 ? '' : 's'} (load earlier turns in Search first if needed)`,
@@ -1304,19 +1373,9 @@ html.gfix-in-chat section[data-test-id="model-response"] [data-gfix-md-wrap="1"]
     flex: 1 1 0% !important;
     box-sizing: border-box !important;
 }
-html.gfix-in-chat section[data-test-id="model-response"] [data-gfix-md-wrap="1"] *,
-html.gfix-in-chat section[data-test-id="model-response"] .base-ui-disable-scrollbar:not([data-chat-scrollport]):has(pre) pre,
-html.gfix-in-chat section[data-test-id="model-response"] .base-ui-disable-scrollbar:not([data-chat-scrollport]):has(pre) code {
-    max-width: 100% !important;
-    min-width: 0 !important;
-    white-space: pre-wrap !important;
-    overflow-wrap: anywhere !important;
-    word-break: break-word !important;
-    box-sizing: border-box !important;
-}
-html.gfix-in-chat section[data-test-id="model-response"] [data-gfix-md-wrap="1"] *,
-html.gfix-in-chat section[data-test-id="model-response"] .base-ui-disable-scrollbar:not([data-chat-scrollport]):has(pre) pre,
-html.gfix-in-chat section[data-test-id="model-response"] .base-ui-disable-scrollbar:not([data-chat-scrollport]):has(pre) code {
+html.gfix-in-chat section[data-test-id="model-response"] [data-gfix-md-wrap="1"] *:not(.gb-file-card-label):not(.gb-inline-progress-tool-title):not(.gb-inline-progress-tool-meta),
+html.gfix-in-chat section[data-test-id="model-response"] .base-ui-disable-scrollbar:not([data-chat-scrollport]):not([data-gb-inline-progress="1"]):has(pre) pre:not([data-gb-file-cards-hidden="1"]),
+html.gfix-in-chat section[data-test-id="model-response"] .base-ui-disable-scrollbar:not([data-chat-scrollport]):not([data-gb-inline-progress="1"]):has(pre) code {
     max-width: 100% !important;
     min-width: 0 !important;
     white-space: pre-wrap !important;
@@ -1404,7 +1463,7 @@ body:not(.dark-theme) .gfix-code-toggle-bar.gfix-prompt-bar {
     line-height: 1.2;
     white-space: nowrap;
     cursor: pointer;
-    z-index: 9975;
+    z-index: 985;
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.16s ease, transform 0.16s ease, background-color 0.15s ease, border-color 0.15s ease;
@@ -1455,7 +1514,7 @@ body:not(.dark-theme) #gfix-float-collapse:hover {
     line-height: 1.35;
     white-space: nowrap;
     text-align: center;
-    z-index: 9998;
+    z-index: 988;
     pointer-events: none;
     opacity: 0;
     transform: translate(-50%, 6px);
@@ -1539,6 +1598,13 @@ body:not(.dark-theme) #gfix-done-toast {
         const seen = new Set();
         const pushTarget = (target) => {
             if (!target || seen.has(target)) return;
+            if (isGeminiBridgeNode(target) || isGbFilesCodeBlock(target)) {
+                const slot = mountCodeToggleBar(target);
+                if (slot.bar && !slot.bar.classList.contains('gfix-prompt-bar') && !slot.bar.classList.contains('gfix-code-exec-bar')) {
+                    slot.bar.remove();
+                }
+                return;
+            }
             if (target.closest('bard-sidenav, [data-test-id="side-nav"], #gfix-dial-wrap, #gfix-usage-bar, #gfix-more-popover, [data-chat-composer-dock], [contenteditable="true"]')) return;
             if (results.some((prev) => prev.contains(target) || target.contains(prev))) return;
             seen.add(target);
@@ -1639,7 +1705,7 @@ body:not(.dark-theme) #gfix-done-toast {
             );
             if (!hasMdHdr) return;
             sec.querySelectorAll('.base-ui-disable-scrollbar').forEach((sc) => {
-                if (sc.hasAttribute('data-chat-scrollport') || sc.closest('bard-sidenav, [data-test-id="side-nav"]')) return;
+                if (sc.hasAttribute('data-chat-scrollport') || sc.closest('bard-sidenav, [data-test-id="side-nav"]') || isGeminiBridgeNode(sc)) return;
                 if (sc.getAttribute('data-gfix-md-wrap') !== '1') {
                     sc.setAttribute('data-gfix-md-wrap', '1');
                 }
@@ -2033,7 +2099,7 @@ body:not(.dark-theme) #gfix-done-toast {
         const searchRoot = dock && dock.parentElement ? dock.parentElement : getChatArea() || document.body;
         if (searchRoot) {
             for (const btn of searchRoot.querySelectorAll('button, [role="button"]')) {
-                if (btn.closest('#gfix-done-toast, #gfix-float-collapse, #gfix-dial-wrap, #gfix-search-pop, #gfix-more-popover, bard-sidenav, [data-test-id="side-nav"], article, [data-test-id="model-response"], [data-test-id="user-query"], [data-gfix-hide-native-scroll="1"], [data-gfix-composer-pill="1"], [data-gfix-answer-now]')) continue;
+                if (isGeminiBridgeNode(btn) || btn.closest('#gfix-done-toast, #gfix-float-collapse, #gfix-dial-wrap, #gfix-search-pop, #gfix-more-popover, bard-sidenav, [data-test-id="side-nav"], article, [data-test-id="model-response"], [data-test-id="user-query"], [data-gfix-hide-native-scroll="1"], [data-gfix-composer-pill="1"], [data-gfix-answer-now]')) continue;
                 const r = btn.getBoundingClientRect();
                 if (r.width < 44 || r.width > 340 || r.height < 22 || r.height > 58) continue;
                 if (r.bottom <= topEdge + 14 && r.top >= topEdge - 108 && Math.abs(r.left + r.width / 2 - centerX) <= 180) {
@@ -2043,6 +2109,15 @@ body:not(.dark-theme) #gfix-done-toast {
                     }
                 }
             }
+        }
+        for (const host of document.querySelectorAll('[data-gemini-bridge-host="top"], [data-gemini-bridge-host="bottom"]')) {
+            const hr = host.getBoundingClientRect();
+            if (hr.width < 100 || hr.height < 12) continue;
+            if (hr.top < 110 || hr.top >= topEdge) continue;
+            if (hr.right < centerX - 240 || hr.left > centerX + 240) continue;
+            const st = getComputedStyle(host);
+            if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) < 0.05) continue;
+            if (hr.top < topEdge) topEdge = hr.top;
         }
         return { topEdge, dr, pr };
     }
@@ -3235,7 +3310,7 @@ body:not(.dark-theme) #gfix-done-toast {
         if (!pr || pr.width < 120) return;
         let activeAnsBtn = null;
         for (const btn of searchRoot.querySelectorAll('button, [role="button"]')) {
-            if (btn.closest('#gfix-done-toast, #gfix-float-collapse, #gfix-dial-wrap, #gfix-search-pop, #gfix-more-popover, #gfix-composer-clear-stack, bard-sidenav, [data-test-id="side-nav"], article, [data-test-id="model-response"], [data-test-id="user-query"], [data-gfix-composer-pill="1"]')) continue;
+            if (isGeminiBridgeNode(btn) || btn.closest('#gfix-done-toast, #gfix-float-collapse, #gfix-dial-wrap, #gfix-search-pop, #gfix-more-popover, #gfix-composer-clear-stack, bard-sidenav, [data-test-id="side-nav"], article, [data-test-id="model-response"], [data-test-id="user-query"], [data-gfix-composer-pill="1"]')) continue;
             const txt = `${btn.textContent || ''} ${btn.getAttribute('aria-label') || ''}`.replace(/\s+/g, ' ').trim();
             if (!/^(?:立刻回答|立即回答|直接回答|跳过|answer\s*now|skip|respond\s*now|stop\s*thinking)$/i.test(txt)) continue;
             const r = btn.getBoundingClientRect();
@@ -3254,6 +3329,7 @@ body:not(.dark-theme) #gfix-done-toast {
         if (!activeAnsBtn || !host) return;
         const mr = modeBtn ? modeBtn.getBoundingClientRect() : null;
         const targetRight = mr && mr.width > 0 ? mr.right : pr.right - 16;
+        const safeTopEdge = Math.min(pr.top, getComposerTopSafeEdge().topEdge);
         const anchor = host.parentElement;
         const anchorStyle = anchor ? getComputedStyle(anchor) : null;
         const useAbs = Boolean(
@@ -3266,7 +3342,7 @@ body:not(.dark-theme) #gfix-done-toast {
         if (useAbs) {
             const ar = anchor.getBoundingClientRect();
             const rightVal = `${Math.max(8, Math.round(ar.right - targetRight))}px`;
-            const bottomVal = `${Math.max(8, Math.round(ar.bottom - pr.top + 10))}px`;
+            const bottomVal = `${Math.max(8, Math.round(ar.bottom - safeTopEdge + 10))}px`;
             if (document.documentElement.style.getPropertyValue('--gfix-ans-right') !== rightVal) {
                 document.documentElement.style.setProperty('--gfix-ans-right', rightVal);
             }
@@ -3279,7 +3355,7 @@ body:not(.dark-theme) #gfix-done-toast {
         } else {
             const hr = host.getBoundingClientRect();
             const leftVal = `${Math.max(Math.round(pr.left + 12), Math.min(window.innerWidth - hr.width - 12, Math.round(targetRight - hr.width)))}px`;
-            const topVal = `${Math.max(16, Math.round(pr.top - hr.height - 10))}px`;
+            const topVal = `${Math.max(16, Math.round(safeTopEdge - hr.height - 10))}px`;
             if (document.documentElement.style.getPropertyValue('--gfix-ans-left') !== leftVal) {
                 document.documentElement.style.setProperty('--gfix-ans-left', leftVal);
             }
@@ -3623,7 +3699,7 @@ body:not(.dark-theme) #gfix-done-toast {
         syncAntiAutoScrollAttr();
         const markUserGesture = (e) => {
             const t = e && e.target;
-            if (t && t.nodeType === 1 && t.closest && t.closest('bard-sidenav, [data-test-id="side-nav"], #gfix-dial-wrap, #gfix-more-popover, #gfix-search-pop, #gfix-settings-pop, #gfix-export-pop')) {
+            if (t && t.nodeType === 1 && (isGeminiBridgeNode(t) || (t.closest && t.closest('bard-sidenav, [data-test-id="side-nav"], #gfix-dial-wrap, #gfix-more-popover, #gfix-search-pop, #gfix-settings-pop, #gfix-export-pop')))) {
                 return;
             }
             if (e && e.type === 'wheel' && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
@@ -3708,7 +3784,11 @@ body:not(.dark-theme) #gfix-done-toast {
         }
         const isGenActive = Boolean(wasGenerating || isGeminiGenerating());
         const overIframe = Boolean(document.querySelector('iframe:hover'));
-        if (!isGenActive || overIframe) {
+        const overGbHost = Boolean(document.querySelector('[data-gemini-bridge-host]:hover'));
+        const gbClearance = sp.getAttribute('data-gb-chat-scroller') === '1' ? sp.style.getPropertyValue('--gb-chat-clearance') : '';
+        const gbClearanceChanged = gbClearance !== gbLastClearanceVal;
+        gbLastClearanceVal = gbClearance;
+        if (!isGenActive || overIframe || overGbHost || gbClearanceChanged) {
             lockedScrollTop = curTop;
             lastObservedScrollTop = curTop;
             if (dist <= 48) readingScrollLocked = false;
@@ -3961,6 +4041,7 @@ body:not(.dark-theme) #gfix-done-toast {
             'keydown',
             (e) => {
                 if (isSyntheticShiftEnter) return;
+                if (document.documentElement.getAttribute('data-gb-activating-mention') === '1') return;
                 if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
                 const t = e.target;
                 const editor =
@@ -4010,6 +4091,7 @@ body:not(.dark-theme) #gfix-done-toast {
             'keypress',
             (e) => {
                 if (isSyntheticShiftEnter) return;
+                if (document.documentElement.getAttribute('data-gb-activating-mention') === '1') return;
                 if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
                 if (!isCtrlEnterSendEnabled() && !hasComposerStopButton()) return;
                 const t = e.target;
@@ -4077,8 +4159,8 @@ body:not(.dark-theme) #gfix-done-toast {
         setInterval(checkResponseDoneState, 350);
     }
 GM_addStyle(`
-html.gfix-in-chat div[data-chat-composer-dock] {
-    padding-bottom: 16px !important;
+html.gfix-in-chat div[data-chat-composer-dock]:not([data-gb-padded="1"]) {
+    padding-bottom: var(--gfix-composer-pad-b, 16px) !important;
 }
 `);
     GM_addStyle(`
@@ -4719,6 +4801,11 @@ html.gfix-in-chat div[data-chat-composer-dock] {
         html.gfix-in-chat[data-gfix-wide="full"] div[data-chat-composer-dock] [style*="--x-maxWidth"],
         html.gfix-in-chat[data-gfix-wide="full"] [data-gfix-wide-col="1"] {
             width: 100% !important;
+        }
+        html.gfix-in-chat.gfix-has-gb[data-gfix-wide] div[data-chat-composer-dock] [style*="--x-maxWidth"],
+        html.gfix-in-chat.gfix-has-gb[data-gfix-wide] div[data-chat-composer-dock] [data-gfix-wide-col="1"] {
+            --x-maxWidth: min(var(--gfix-wide-max-w, 960px), 960px) !important;
+            max-width: min(var(--gfix-wide-max-w, 960px), 960px) !important;
         }
                         #gfix-dial-wrap.gfix-dial-no-anim {
             transition: opacity 0.18s ease !important;
@@ -5502,9 +5589,25 @@ html.gfix-in-chat div[data-chat-composer-dock] {
             background: rgba(26, 115, 232, 0.14);
             color: #1a73e8;
         }
-        [data-gfix-l3-folded="1"] {
+        [data-gfix-l3-folded="1"],
+        [data-gfix-confirm-folded="1"],
+        [data-gfix-confirm-turn-folded="1"] > .gfix-reedit-bar,
+        [data-gfix-confirm-turn-folded="1"] [data-testid="chat-response-action-bar"] {
             display: none !important;
             content-visibility: hidden !important;
+        }
+        .gfix-l3-summary.gfix-confirm-summary {
+            margin: 4px 0 !important;
+            padding: 6px 11px !important;
+            font-size: 12px !important;
+        }
+        .gfix-l3-summary.gfix-confirm-summary .gfix-l3-idx.is-pending {
+            background: rgba(251, 188, 4, 0.16);
+            color: #fdd663;
+        }
+        body:not(.dark-theme) .gfix-l3-summary.gfix-confirm-summary .gfix-l3-idx.is-pending {
+            background: rgba(234, 134, 0, 0.14);
+            color: #b06000;
         }
         .gfix-l3-summary {
             display: flex;
@@ -6262,7 +6365,16 @@ html.gfix-in-chat div[data-chat-composer-dock] {
         if (mainMutationObserver) return;
         window.addEventListener('resize', scheduleUI, { passive: true });
         document.addEventListener('scroll', onAnyScroll, { passive: true, capture: true });
-        mainMutationObserver = new MutationObserver(scheduleUI);
+        mainMutationObserver = new MutationObserver((mutations) => {
+            const allGbNoise =
+                mutations.length > 0 &&
+                mutations.every((m) => {
+                    const t = m.target && m.target.nodeType === 1 ? m.target : m.target?.parentElement;
+                    return Boolean(t && t.closest?.('[data-gb-inline-progress="1"], .gb-path-reveal-toast'));
+                });
+            if (allGbNoise) return;
+            scheduleUI();
+        });
         observedBodyEl = document.body;
         mainMutationObserver.observe(observedBodyEl, { childList: true, subtree: true });
         scheduleUI();
@@ -6313,6 +6425,7 @@ html.gfix-in-chat div[data-chat-composer-dock] {
             if (usageBarEl) renderUsageBar(cachedSnap, isFetchingUsage);
         }
         syncChatModeState();
+        syncGeminiBridgeCompat();
         applyWideMode();
         const dark = isDarkMode();
         if (usageBarEl) usageBarEl.classList.toggle('gfix-light', !dark);
@@ -6323,9 +6436,11 @@ html.gfix-in-chat div[data-chat-composer-dock] {
         mountSidebarFolders();
         syncTurnsAndDial();
         patchCodeBlocksCollapse();
+        patchMarkdownWrapContainers();
         patchLongUserPrompts();
         patchCodeExecCollapseBars();
         patchStoppedTurnCopyButtons();
+        patchConfirmationCardsCollapse();
         syncComposerClearStack();
         syncAnswerNowButtonPosition();
         if (doneToastEl && doneToastEl.classList.contains('show')) positionDoneToast();
@@ -6430,6 +6545,13 @@ html.gfix-in-chat div[data-chat-composer-dock] {
             syncSidebarResizer();
             syncTurnsAndDial();
             updateFloatingCollapsePill();
+            if (document.documentElement.classList.contains('gfix-has-gb')) {
+                const nowTs = Date.now();
+                if (!resizerEl._gbLastResizeTs || nowTs - resizerEl._gbLastResizeTs > 60) {
+                    resizerEl._gbLastResizeTs = nowTs;
+                    window.dispatchEvent(new Event('resize'));
+                }
+            }
         });
         window.addEventListener('mouseup', () => {
             if (!isResizingSidebar) return;
@@ -6444,6 +6566,9 @@ html.gfix-in-chat div[data-chat-composer-dock] {
                     GM_setValue('gfix_sidenav_width_v1', w);
                     setCustomSidebarWidthCss(w);
                 }
+            }
+            if (document.documentElement.classList.contains('gfix-has-gb')) {
+                window.dispatchEvent(new Event('resize'));
             }
         });
     }
@@ -6829,7 +6954,7 @@ html.gfix-in-chat div[data-chat-composer-dock] {
         }
         let anc = (pill || inputBox).parentElement;
         while (anc && anc !== chatArea && anc !== document.body) {
-            if (anc !== pill) {
+            if (anc !== pill && anc.getAttribute('data-gb-chat-scroller') !== '1' && !isGeminiBridgeNode(anc)) {
                 const st = getComputedStyle(anc);
                 const beforeBg = getComputedStyle(anc, '::before').backgroundImage || '';
                 const afterBg = getComputedStyle(anc, '::after').backgroundImage || '';
@@ -6855,6 +6980,7 @@ html.gfix-in-chat div[data-chat-composer-dock] {
         }
         for (const d of chatArea.querySelectorAll('div')) {
             if (pill && (d === pill || pill.contains(d) || d.contains(pill))) continue;
+            if (d.getAttribute('data-gb-chat-scroller') === '1' || isGeminiBridgeNode(d)) continue;
             if (d.closest('article, [data-test-id="model-response"], [data-test-id="user-query"], [data-testid="code-block"]')) {
                 continue;
             }
@@ -6889,7 +7015,7 @@ html.gfix-in-chat div[data-chat-composer-dock] {
         const chatRect = chatArea.getBoundingClientRect();
         const chatCenterX = chatRect.left + chatRect.width / 2;
         const exclude =
-              'bard-sidenav, [data-test-id="side-nav"], article, [data-test-id="model-response"], [data-test-id="user-query"], [data-testid="code-block"], .cdk-overlay-container, #gfix-dial-wrap, #gfix-input-actions';
+              'bard-sidenav, [data-test-id="side-nav"], article, [data-test-id="model-response"], [data-test-id="user-query"], [data-testid="code-block"], .cdk-overlay-container, #gfix-dial-wrap, #gfix-input-actions, [data-gemini-bridge-host], [data-gb-inline-progress="1"], [data-gb-file-cards="1"], [data-gb-hijacked]';
         const explicit = chatArea.querySelectorAll(
             '[data-testid*="scroll-to-bottom" i], [data-test-id*="scroll-to-bottom" i], button[aria-label*="滚动到底部"], button[aria-label*="回到底部"], button[aria-label*="跳转到底部"], button[aria-label*="Scroll to bottom" i]'
         );
@@ -7582,7 +7708,10 @@ html.gfix-in-chat div[data-chat-composer-dock] {
             tag === 'textarea' ||
             node.classList.contains('gfix-code-toggle-bar') ||
             node.classList.contains('gfix-reedit-bar') ||
+            node.classList.contains('gfix-confirm-summary') ||
             node.classList.contains('sr-only') ||
+            isGeminiBridgeNode(node) ||
+            isGbFilesCodeBlock(node) ||
             node.matches('[data-testid="chat-response-action-bar"], [data-hide-from-message-actions], [data-testid="toggle-code-button"], [data-test-id="toggle-code-button"]')
         ) {
             return '';
@@ -7709,7 +7838,10 @@ html.gfix-in-chat div[data-chat-composer-dock] {
             tag === 'textarea' ||
             node.classList.contains('gfix-code-toggle-bar') ||
             node.classList.contains('gfix-reedit-bar') ||
+            node.classList.contains('gfix-confirm-summary') ||
             node.classList.contains('sr-only') ||
+            isGeminiBridgeNode(node) ||
+            isGbFilesCodeBlock(node) ||
             node.matches('[data-testid="chat-response-action-bar"], [data-hide-from-message-actions], [data-testid="toggle-code-button"], [data-test-id="toggle-code-button"]')
         ) {
             return '';
@@ -8275,6 +8407,15 @@ html.gfix-in-chat div[data-chat-composer-dock] {
         if (last < slice.length) nodes.push(document.createTextNode(slice.slice(last)));
         return nodes;
     }
+    function extractCleanModelText(modelEl) {
+        if (!modelEl) return '';
+        if (!modelEl.querySelector(GB_IGNORE_SEL)) {
+            return (modelEl.textContent || '').replace(/\s+/g, ' ').trim();
+        }
+        const clone = modelEl.cloneNode(true);
+        clone.querySelectorAll(GB_IGNORE_SEL).forEach((n) => n.remove());
+        return (clone.textContent || '').replace(/\s+/g, ' ').trim();
+    }
     function renderHistorySearchResults() {
         if (!searchListEl || !searchInputEl) return;
         const rawQuery = (searchInputEl.value || '').trim();
@@ -8301,7 +8442,7 @@ html.gfix-in-chat div[data-chat-composer-dock] {
                 matches.push({ turnIdx: idx, total: turns.length, role: 'user', targetRoot: turn.userEl, text: qFull, terms });
             }
             if (turn.modelEl) {
-                const aFull = (turn.modelEl.textContent || '').replace(/\s+/g, ' ').trim();
+                const aFull = extractCleanModelText(turn.modelEl);
                 const aLower = aFull.toLowerCase();
                 if (aFull && terms.every((t) => aLower.includes(t))) {
                     matches.push({ turnIdx: idx, total: turns.length, role: 'model', targetRoot: turn.modelEl, text: aFull, terms });
@@ -8353,6 +8494,7 @@ html.gfix-in-chat div[data-chat-composer-dock] {
         const blocks = root.querySelectorAll('pre, .cm-scroller, p, li, h1, h2, h3, h4, td, blockquote, [data-testid="user-prompt-content"]');
         let fallback = null;
         for (const b of blocks) {
+            if (isGeminiBridgeNode(b) || isGbFilesCodeBlock(b)) continue;
             const txt = (b.textContent || '').toLowerCase();
             if (terms.every((t) => txt.includes(t))) return b;
             if (!fallback && firstTerm && txt.includes(firstTerm)) fallback = b;
@@ -8569,13 +8711,13 @@ function initTurnNavigator() {
         const parts = [];
         const nodes = modelEl.querySelectorAll('p, h1, h2, h3, li');
         for (const n of nodes) {
-            if (n.closest('[data-hide-from-message-actions], [data-testid="chat-response-action-bar"], button')) continue;
+            if (isGeminiBridgeNode(n) || n.closest('[data-hide-from-message-actions], [data-testid="chat-response-action-bar"], .gfix-confirm-summary, button')) continue;
             const t = (n.textContent || '').replace(/\s+/g, ' ').trim();
             if (!t) continue;
             parts.push(t);
             if (parts.join(' ').length >= 130) break;
         }
-        const joined = parts.join(' ') || (modelEl.textContent || '');
+        const joined = parts.join(' ') || extractCleanModelText(modelEl);
         return cleanSnippet(joined, 120) || I18N.codeOrMedia;
     }
     function collectTurns() {
@@ -8716,8 +8858,188 @@ function initTurnNavigator() {
         }
         requestAnimationFrame(updateFloatingCollapsePill);
     }
+    const CONFIRM_CARD_SEL =
+        'section[data-test-id="confirmation-action-card"], [data-test-id="confirmation-action-card"], [data-testid="confirmation-action-card"], remy-confirmation-card-v2, remy-confirmation-card';
+    const PURE_CONFIRM_REPLY_RE =
+        /^(?:允许|允许一次|始终允许|允许此次操作|拒绝|不允许|取消|allow|allow\s+once|always\s+allow|allow\s+this\s+action|deny|reject|don'?t\s+allow|cancel)$/i;
+    function isConfirmCardResolved(card) {
+        if (!card) return false;
+        const row = card.querySelector('[data-test-id="confirmation-buttons-row"], [data-testid="confirmation-buttons-row"]');
+        let btns = row ? Array.from(row.querySelectorAll('button, [role="button"]')) : [];
+        if (btns.length === 0) {
+            btns = Array.from(card.querySelectorAll('button, [role="button"]')).filter((b) => {
+                const t = (b.textContent || b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+                return PURE_CONFIRM_REPLY_RE.test(t);
+            });
+        }
+        if (btns.length === 0) return false;
+        return btns.every((b) => b.disabled || b.getAttribute('aria-disabled') === 'true');
+    }
+    function getConfirmCardHijackedHost(card) {
+        if (!card) return null;
+        if (card.getAttribute('data-gb-hijacked') === '1' || card.getAttribute('data-gb-hijacked') === 'clicking') {
+            return card;
+        }
+        const anc = card.closest('[data-gb-hijacked="1"], [data-gb-hijacked="clicking"]');
+        if (anc) return anc;
+        const desc = card.querySelector('[data-gb-hijacked="1"], [data-gb-hijacked="clicking"]');
+        return desc ? card : null;
+    }
+    function extractConfirmCardTitle(card) {
+        if (!card) return I18N.confirmCardTag;
+        const disc = card.querySelector('[data-test-id="confirmation-body-disclosure"], [data-testid="confirmation-body-disclosure"]');
+        const headCand = card.querySelector('h1, h2, h3, h4, [data-test-id="gem-banner-title-slot"]');
+        const rawParts = [];
+        for (const elNode of [disc, headCand]) {
+            if (!elNode) continue;
+            const t = (elNode.textContent || '').replace(/\s+/g, ' ').trim();
+            if (t && t.length >= 4) rawParts.push(t);
+        }
+        for (const p of rawParts) {
+            const mTool = p.match(/(?:要允许\s*Gemini\s*使用[“"']?([^”"'\n?？]{2,48})[”"']?|Let\s+Gemini\s+use\s+[“"']?([^”"'\n?？]{2,48})[”"']?|Tool:\s*([^\n]{2,48}))/i);
+            if (mTool) {
+                const name = (mTool[1] || mTool[2] || mTool[3] || '').trim();
+                if (name) return `${I18N.confirmCardTag}：${cleanSnippet(name, 42)}`;
+            }
+        }
+        if (rawParts.length > 0) return cleanSnippet(rawParts[0], 54);
+        const clone = card.cloneNode(true);
+        clone.querySelectorAll('[data-test-id="confirmation-buttons-row"], [data-testid="confirmation-buttons-row"], [data-test-id="confirmation-inner-disclaimer"], [data-testid="confirmation-inner-disclaimer"]').forEach((n) => n.remove());
+        const fallback = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+        return cleanSnippet(fallback, 54) || I18N.confirmCardTag;
+    }
+    function isConfirmOnlyModelSec(modelSec, card) {
+        if (!modelSec || !card) return false;
+        const clone = modelSec.cloneNode(true);
+        clone.querySelectorAll(`${CONFIRM_CARD_SEL}, [data-gb-inline-progress="1"], [data-gb-file-cards="1"], [data-gb-file-cards-hidden="1"], [data-gb-native-steps-hidden="1"], [data-testid="chat-response-action-bar"], .gfix-reedit-bar, .gfix-confirm-summary`).forEach((n) => n.remove());
+        const leftover = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+        return leftover.length < 4;
+    }
+    function getFollowingPureConfirmUserEl(modelSec, turns) {
+        if (!modelSec || !Array.isArray(turns) || turns.length === 0) return null;
+        const idx = turns.findIndex((t) => t.modelEl === modelSec);
+        if (idx < 0 || idx + 1 >= turns.length) return null;
+        const nextUser = turns[idx + 1]?.userEl;
+        if (!nextUser) return null;
+        if (nextUser.querySelector('img, picture, video, canvas')) return null;
+        if (extractExpectedFileNamesFromUserSec(nextUser).length > 0) return null;
+        const txt = extractPromptTextFromUserSec(nextUser).replace(/\s+/g, ' ').trim();
+        if (!txt || !PURE_CONFIRM_REPLY_RE.test(txt)) return null;
+        return { userEl: nextUser, label: txt };
+    }
+    function patchConfirmationCardsCollapse() {
+        if (!document.documentElement.classList.contains('gfix-in-chat')) return;
+        document.querySelectorAll('.gfix-confirm-summary').forEach((bar) => {
+            const nxt = bar.nextElementSibling;
+            if (!nxt || (!nxt.matches(CONFIRM_CARD_SEL) && !nxt.hasAttribute('data-gb-hijacked') && !nxt.querySelector?.(CONFIRM_CARD_SEL))) {
+                bar.remove();
+            }
+        });
+        const cards = Array.from(document.querySelectorAll(CONFIRM_CARD_SEL)).filter((c) => !c.closest('#gfix-dial-wrap, #gfix-search-pop, #gfix-more-popover'));
+        if (cards.length === 0) return;
+        const turns = cachedTurns.length ? cachedTurns : collectTurns();
+        cards.forEach((card) => {
+            const modelSec = card.closest('section[data-test-id="model-response"], [data-test-id="model-response"]');
+            const hijackedHost = getConfirmCardHijackedHost(card);
+            const isHijacked = Boolean(hijackedHost);
+            const isResolved = isConfirmCardResolved(card);
+            const mountAnchor = hijackedHost || card;
+            const prevSib = mountAnchor.previousElementSibling;
+            const existingBar = prevSib && prevSib.classList?.contains('gfix-confirm-summary') ? prevSib : null;
+            const followReply = getFollowingPureConfirmUserEl(modelSec, turns);
+            const shouldManage = isHijacked || isResolved;
+            if (!shouldManage) {
+                if (card.getAttribute('data-gfix-confirm-folded') === '1') card.removeAttribute('data-gfix-confirm-folded');
+                if (modelSec && modelSec.getAttribute('data-gfix-confirm-turn-folded') === '1') {
+                    modelSec.removeAttribute('data-gfix-confirm-turn-folded');
+                }
+                if (followReply?.userEl && followReply.userEl.getAttribute('data-gfix-confirm-folded') === '1') {
+                    followReply.userEl.removeAttribute('data-gfix-confirm-folded');
+                }
+                if (existingBar) existingBar.remove();
+                return;
+            }
+            const userExpanded = card.dataset.gfixConfirmUserExpanded === '1';
+            const foldedNow = isHijacked ? true : !userExpanded;
+            if (isHijacked) {
+                if (card.getAttribute('data-gfix-confirm-folded') === '1') card.removeAttribute('data-gfix-confirm-folded');
+            } else if (foldedNow) {
+                if (card.getAttribute('data-gfix-confirm-folded') !== '1') card.setAttribute('data-gfix-confirm-folded', '1');
+            } else {
+                if (card.getAttribute('data-gfix-confirm-folded') === '1') card.removeAttribute('data-gfix-confirm-folded');
+            }
+            const onlyConfirmTurn = isConfirmOnlyModelSec(modelSec, card);
+            if (modelSec) {
+                if (onlyConfirmTurn && foldedNow) {
+                    if (modelSec.getAttribute('data-gfix-confirm-turn-folded') !== '1') {
+                        modelSec.setAttribute('data-gfix-confirm-turn-folded', '1');
+                    }
+                } else if (modelSec.getAttribute('data-gfix-confirm-turn-folded') === '1') {
+                    modelSec.removeAttribute('data-gfix-confirm-turn-folded');
+                }
+            }
+            if (followReply?.userEl) {
+                if (foldedNow) {
+                    if (followReply.userEl.getAttribute('data-gfix-confirm-folded') !== '1') {
+                        followReply.userEl.setAttribute('data-gfix-confirm-folded', '1');
+                    }
+                } else if (followReply.userEl.getAttribute('data-gfix-confirm-folded') === '1') {
+                    followReply.userEl.removeAttribute('data-gfix-confirm-folded');
+                }
+            }
+            const badgeText = isHijacked
+                ? I18N.confirmCardPending
+                : followReply?.label || I18N.confirmCardDone;
+            const titleText = extractConfirmCardTitle(card);
+            const actText = isHijacked
+                ? ''
+                : foldedNow
+                ? I18N.l3ExpandBtn
+                : I18N.confirmCardCollapseBtn;
+            if (!existingBar) {
+                const bar = el(
+                    'div',
+                    {
+                        className: foldedNow ? 'gfix-l3-summary gfix-confirm-summary' : 'gfix-l3-summary gfix-confirm-summary is-expanded',
+                        role: 'button',
+                        tabindex: '0',
+                        onClick: (e) => {
+                            e.stopPropagation();
+                            const curCard = bar._gfixConfirmCard;
+                            if (!curCard || getConfirmCardHijackedHost(curCard)) return;
+                            if (curCard.dataset.gfixConfirmUserExpanded === '1') {
+                                delete curCard.dataset.gfixConfirmUserExpanded;
+                            } else {
+                                curCard.dataset.gfixConfirmUserExpanded = '1';
+                            }
+                            patchConfirmationCardsCollapse();
+                        },
+                    },
+                    [
+                        el('span', { className: isHijacked ? 'gfix-l3-idx is-pending' : 'gfix-l3-idx', text: badgeText }),
+                        el('span', { className: 'gfix-l3-text', text: titleText }),
+                        el('span', { className: 'gfix-l3-act', text: actText }),
+                    ]
+                );
+                bar._gfixConfirmCard = card;
+                mountAnchor.insertAdjacentElement('beforebegin', bar);
+            } else {
+                existingBar._gfixConfirmCard = card;
+                existingBar.classList.toggle('is-expanded', !foldedNow);
+                const idxEl = existingBar.querySelector('.gfix-l3-idx');
+                const txtEl = existingBar.querySelector('.gfix-l3-text');
+                const actEl = existingBar.querySelector('.gfix-l3-act');
+                if (idxEl) {
+                    idxEl.classList.toggle('is-pending', isHijacked);
+                    if (idxEl.textContent !== badgeText) idxEl.textContent = badgeText;
+                }
+                if (txtEl && txtEl.textContent !== titleText) txtEl.textContent = titleText;
+                if (actEl && actEl.textContent !== actText) actEl.textContent = actText;
+            }
+        });
+    }
     function syncL3TurnFolding(turns) {
-        document.querySelectorAll('.gfix-l3-summary').forEach((bar) => {
+        document.querySelectorAll('.gfix-l3-summary:not(.gfix-confirm-summary)').forEach((bar) => {
             const nxt = bar.nextElementSibling;
             if (!nxt || !nxt.matches('[data-test-id="user-query"]')) {
                 bar.remove();
