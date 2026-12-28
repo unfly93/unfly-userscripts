@@ -2,7 +2,7 @@
 // @name         Gemini UI Enhancer: Turn Navigator, Usage Bar & Code Collapse
 // @name:zh-CN   Gemini 界面优化：对话刻度尺、用量监控与代码折叠
 // @namespace    https://greasyfork.org/users/100108
-// @version      1.7.2
+// @version      1.7.6
 // @description  Enhances Gemini web UI with local sidebar folders (drag/filter/JSON backup), resizable sidebar, left/right turn dial with search & MD/TXT export, widescreen & UI settings (code fold lines, Ctrl+Enter, anti-auto-scroll, L3 long-chat slimming), GraphQL usage monitor, and composer quick-clear toolbar.
 // @description:zh-CN  优化 Gemini 网页界面：侧栏本地文件夹分组（拖拽归类/过滤/JSON备份）与宽度调节、左右自适应对话刻度尺（搜索/加载历史/导出MD与TXT）、宽屏与界面设置（代码折叠/Ctrl+Enter/防自动滚底/长对话精简）、GraphQL用量直连监控与输入框底栏快捷清空。
 // @author       unfly
@@ -1269,6 +1269,61 @@ GM_addStyle(`
     overflow-y: hidden !important;
     position: relative !important;
 }
+html.gfix-in-chat [data-testid="code-block"] pre,
+html.gfix-in-chat [data-test-id="code-block"] pre,
+html.gfix-in-chat code-block pre,
+html.gfix-in-chat section[data-test-id="model-response"] pre,
+html.gfix-in-chat [data-testid="code-block"] pre code,
+html.gfix-in-chat [data-test-id="code-block"] pre code,
+html.gfix-in-chat code-block pre code,
+html.gfix-in-chat section[data-test-id="model-response"] pre code,
+html.gfix-in-chat .cm-scroller .cm-content,
+html.gfix-in-chat .cm-scroller .cm-line {
+    white-space: pre-wrap !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+}
+html.gfix-in-chat section[data-test-id="model-response"] [data-gfix-md-wrap="1"],
+html.gfix-in-chat section[data-test-id="model-response"] .base-ui-disable-scrollbar:not([data-chat-scrollport]):has(pre),
+html.gfix-in-chat section[data-test-id="model-response"] .base-ui-disable-scrollbar:not([data-chat-scrollport]):has(code) {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    overflow-x: auto !important;
+    box-sizing: border-box !important;
+}
+html.gfix-in-chat section[data-test-id="model-response"] .base-ui-disable-scrollbar:not([data-chat-scrollport]) > div,
+html.gfix-in-chat section[data-test-id="model-response"] [data-gfix-md-wrap="1"] > div,
+html.gfix-in-chat section[data-test-id="model-response"] .base-ui-disable-scrollbar:not([data-chat-scrollport]) div:has(> pre),
+html.gfix-in-chat section[data-test-id="model-response"] [data-gfix-md-wrap="1"] div:has(> pre) {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    flex: 1 1 0% !important;
+    box-sizing: border-box !important;
+}
+html.gfix-in-chat section[data-test-id="model-response"] [data-gfix-md-wrap="1"] *,
+html.gfix-in-chat section[data-test-id="model-response"] .base-ui-disable-scrollbar:not([data-chat-scrollport]):has(pre) pre,
+html.gfix-in-chat section[data-test-id="model-response"] .base-ui-disable-scrollbar:not([data-chat-scrollport]):has(pre) code {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    white-space: pre-wrap !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+    box-sizing: border-box !important;
+}
+html.gfix-in-chat section[data-test-id="model-response"] [data-gfix-md-wrap="1"] *,
+html.gfix-in-chat section[data-test-id="model-response"] .base-ui-disable-scrollbar:not([data-chat-scrollport]):has(pre) pre,
+html.gfix-in-chat section[data-test-id="model-response"] .base-ui-disable-scrollbar:not([data-chat-scrollport]):has(pre) code {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    white-space: pre-wrap !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+    box-sizing: border-box !important;
+}
 .gfix-code-toggle-bar {
     position: sticky !important;
     left: 0 !important;
@@ -1460,6 +1515,7 @@ body:not(.dark-theme) #gfix-done-toast {
             }
         });
         patchCodeBlocksCollapse();
+        patchMarkdownWrapContainers();
         requestAnimationFrame(updateFloatingCollapsePill);
     }
     function syncChatModeState() {
@@ -1574,6 +1630,21 @@ body:not(.dark-theme) #gfix-done-toast {
             return true;
         }
         return false;
+    }
+    function patchMarkdownWrapContainers() {
+        if (!document.documentElement.classList.contains('gfix-in-chat')) return;
+        document.querySelectorAll('section[data-test-id="model-response"]').forEach((sec) => {
+            const hasMdHdr = Array.from(sec.querySelectorAll('span, div, button, h1, h2, h3')).some(
+                (n) => (n.textContent || '').trim() === 'Markdown'
+            );
+            if (!hasMdHdr) return;
+            sec.querySelectorAll('.base-ui-disable-scrollbar').forEach((sc) => {
+                if (sc.hasAttribute('data-chat-scrollport') || sc.closest('bard-sidenav, [data-test-id="side-nav"]')) return;
+                if (sc.getAttribute('data-gfix-md-wrap') !== '1') {
+                    sc.setAttribute('data-gfix-md-wrap', '1');
+                }
+            });
+        });
     }
     function patchCodeBlocksCollapse() {
         if (!document.documentElement.classList.contains('gfix-in-chat')) return;
@@ -3633,6 +3704,14 @@ body:not(.dark-theme) #gfix-done-toast {
             }
             lockedScrollTop = curTop;
             lastObservedScrollTop = curTop;
+            return;
+        }
+        const isGenActive = Boolean(wasGenerating || isGeminiGenerating());
+        const overIframe = Boolean(document.querySelector('iframe:hover'));
+        if (!isGenActive || overIframe) {
+            lockedScrollTop = curTop;
+            lastObservedScrollTop = curTop;
+            if (dist <= 48) readingScrollLocked = false;
             return;
         }
         if (readingScrollLocked) {
@@ -9004,7 +9083,7 @@ function initTurnNavigator() {
         return m ? m[1] : '';
     }
     function getDefaultFolderStore() {
-        return { folders: [], chatMeta: {}, hideFiledInAll: false, sectionCollapsed: false };
+        return { folders: [], chatMeta: {}, hideFiledInAll: true, sectionCollapsed: false };
     }
     function loadFolderStore() {
         const raw = GM_getValue(FOLDERS_KEY, null);
@@ -9012,7 +9091,7 @@ function initTurnNavigator() {
         return {
             folders: Array.isArray(raw.folders) ? raw.folders : [],
             chatMeta: raw.chatMeta && typeof raw.chatMeta === 'object' ? raw.chatMeta : {},
-            hideFiledInAll: Boolean(raw.hideFiledInAll),
+            hideFiledInAll: raw.hideFiledInAll !== undefined ? Boolean(raw.hideFiledInAll) : true,
             sectionCollapsed: Boolean(raw.sectionCollapsed),
         };
     }
