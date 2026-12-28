@@ -1,15 +1,16 @@
 // ==UserScript==
 // @name         晋江免费小说 TXT 下载器 (轻量版·不支持VIP)
 // @namespace    https://github.com/unfly93
-// @version      1.3.1
-// @description  轻量抓取晋江免费/公众章节并导出为干净排版的 UTF-8 TXT（不支持 VIP 章节）
+// @version      1.3.2
+// @description  轻量抓取晋江免费/公众章节并导出为干净排版的 UTF-8 TXT（Fork 自 Greasy Fork 596163，已获作者同意，不支持 VIP 章节）
+// @license      MIT
 // @author       unfly
 // @match        *://www.jjwxc.net/onebook.php?novelid=*
 // @match        *://my.jjwxc.net/onebook.php?novelid=*
 // @homepageURL  https://github.com/unfly93/unfly-userscripts
 // @supportURL   https://github.com/unfly93/unfly-userscripts/issues
-// @downloadURL  https://raw.githubusercontent.com/unfly93/unfly-userscripts/refs/heads/main/%E6%99%8B%E6%B1%9F%E5%85%8D%E8%B4%B9%E5%B0%8F%E8%AF%B4TXT%E4%B8%8B%E8%BD%BD%E5%99%A8(%E4%B8%8D%E6%94%AF%E6%8C%81vip%E7%AB%A0%E8%8A%82)
-// @updateURL    https://raw.githubusercontent.com/unfly93/unfly-userscripts/refs/heads/main/%E6%99%8B%E6%B1%9F%E5%85%8D%E8%B4%B9%E5%B0%8F%E8%AF%B4TXT%E4%B8%8B%E8%BD%BD%E5%99%A8(%E4%B8%8D%E6%94%AF%E6%8C%81vip%E7%AB%A0%E8%8A%82)
+// @downloadURL  https://raw.githubusercontent.com/unfly93/unfly-userscripts/refs/heads/main/jjwxc-free-novel-txt-downloader.user.js
+// @updateURL    https://raw.githubusercontent.com/unfly93/unfly-userscripts/refs/heads/main/jjwxc-free-novel-txt-downloader.user.js
 // @grant        GM_xmlhttpRequest
 // @connect      www.jjwxc.net
 // @connect      my.jjwxc.net
