@@ -1,16 +1,19 @@
 // ==UserScript==
-// @name         One-click download of Pixiv series novels
-// @version      1.5
-// @description  fork form https://greasyfork.org/ja/scripts/448366-pixiv系列小说自动爬虫
+// @name         晋江免费小说 TXT 下载器 (轻量版·不支持VIP)
+// @namespace    https://github.com/unfly93
+// @version      1.3.1
+// @description  轻量抓取晋江免费/公众章节并导出为干净排版的 UTF-8 TXT（不支持 VIP 章节）
 // @author       unfly
-// @match        https://www.pixiv.net/novel/series/*
-// @grant        GM_xmlhttpRequest
-// @grant        GM_download
-// @connect      pixiv.net
-// @license      MIT
-// @homepage     https://greasyfork.org/zh-CN/scripts/594737-one-click-download-of-pixiv-series-novels
+// @match        *://www.jjwxc.net/onebook.php?novelid=*
+// @match        *://my.jjwxc.net/onebook.php?novelid=*
+// @homepageURL  https://github.com/unfly93/unfly-userscripts
 // @supportURL   https://github.com/unfly93/unfly-userscripts/issues
-// @namespace    https://greasyfork.org/users/100108
+// @downloadURL  https://raw.githubusercontent.com/unfly93/unfly-userscripts/refs/heads/main/%E6%99%8B%E6%B1%9F%E5%85%8D%E8%B4%B9%E5%B0%8F%E8%AF%B4TXT%E4%B8%8B%E8%BD%BD%E5%99%A8(%E4%B8%8D%E6%94%AF%E6%8C%81vip%E7%AB%A0%E8%8A%82)
+// @updateURL    https://raw.githubusercontent.com/unfly93/unfly-userscripts/refs/heads/main/%E6%99%8B%E6%B1%9F%E5%85%8D%E8%B4%B9%E5%B0%8F%E8%AF%B4TXT%E4%B8%8B%E8%BD%BD%E5%99%A8(%E4%B8%8D%E6%94%AF%E6%8C%81vip%E7%AB%A0%E8%8A%82)
+// @grant        GM_xmlhttpRequest
+// @connect      www.jjwxc.net
+// @connect      my.jjwxc.net
+// @run-at       document-idle
 // ==/UserScript==
 
 // ===== 配置 =====
