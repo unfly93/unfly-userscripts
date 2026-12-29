@@ -2,9 +2,9 @@
 // @name         Gemini UI Enhancer: Turn Navigator, Usage Bar & Code Collapse
 // @name:zh-CN   Gemini 界面优化：对话刻度尺、用量监控与代码折叠
 // @namespace    https://greasyfork.org/users/100108
-// @version      1.7.8-gb
-// @description  Enhances Gemini web UI with local sidebar folders (drag/filter/JSON backup), resizable sidebar, left/right turn dial with search & MD/TXT export, widescreen & UI settings (code fold lines, Ctrl+Enter, anti-auto-scroll, L3 long-chat slimming), GraphQL usage monitor, and composer quick-clear toolbar.
-// @description:zh-CN  优化 Gemini 网页界面：侧栏本地文件夹分组（拖拽归类/过滤/JSON备份）与宽度调节、左右自适应对话刻度尺（搜索/加载历史/导出MD与TXT）、宽屏与界面设置（代码折叠/Ctrl+Enter/防自动滚底/长对话精简）、GraphQL用量直连监控与输入框底栏快捷清空。
+// @version      1.7.9-gb
+// @description  Enhances Gemini web UI with local sidebar folders, resizable sidebar, adaptive turn dial (search/history/MD & TXT export), widescreen & auto-wrap settings, code/approval card auto-folding, anti-auto-scroll, GraphQL usage monitor, and Gemini Bridge compatibility.
+// @description:zh-CN  优化 Gemini 网页界面：侧栏本地文件夹与宽度调节、左右自适应对话刻度尺（搜索/加载历史/导出MD与TXT）、宽屏与自动换行、代码及工具确认卡自动折叠、防自动滚底、GraphQL用量直连监控，并深度兼容 Gemini Bridge。
 // @author       unfly
 // @match        https://gemini.google.com/*
 // @run-at       document-start
@@ -20,7 +20,7 @@
 // @connect      googleusercontent.com
 // @connect      google.com
 // @license      MIT
-// @homepage     https://github.com/unfly93/unfly-userscripts
+// @homepage     https://greasyfork.org/zh-CN/scripts/612632-gemini-ui-enhancer-turn-navigator-usage-bar-code-collapse
 // @supportURL   https://github.com/unfly93/unfly-userscripts/issues
 // ==/UserScript==
 (function () {
@@ -54,6 +54,7 @@
     }
     let gbHostResizeObserver = null;
     let gbObservedHosts = new WeakSet();
+    let gbLastHostHeights = new WeakMap();
     let gbLastClearanceVal = '';
     function syncGeminiBridgeCompat() {
         const topHost = document.querySelector('[data-gemini-bridge-host="top"]');
@@ -71,13 +72,24 @@
         }
         if (typeof ResizeObserver === 'function') {
             if (!gbHostResizeObserver) {
-                gbHostResizeObserver = new ResizeObserver(() => {
-                    scheduleUI();
+                gbHostResizeObserver = new ResizeObserver((entries) => {
+                    let changed = false;
+                    for (const entry of entries) {
+                        const target = entry.target;
+                        const nextH = Math.round(entry.contentRect?.height || target.getBoundingClientRect().height || 0);
+                        const prevH = gbLastHostHeights.get(target);
+                        if (prevH === undefined || Math.abs(nextH - prevH) >= 2) {
+                            gbLastHostHeights.set(target, nextH);
+                            changed = true;
+                        }
+                    }
+                    if (changed) scheduleUI();
                 });
             }
             for (const host of [topHost, bottomHost]) {
                 if (host && !gbObservedHosts.has(host)) {
                     gbObservedHosts.add(host);
+                    gbLastHostHeights.set(host, Math.round(host.getBoundingClientRect().height || 0));
                     gbHostResizeObserver.observe(host);
                 }
             }
@@ -6365,14 +6377,16 @@ html.gfix-in-chat div[data-chat-composer-dock]:not([data-gb-padded="1"]) {
         if (mainMutationObserver) return;
         window.addEventListener('resize', scheduleUI, { passive: true });
         document.addEventListener('scroll', onAnyScroll, { passive: true, capture: true });
+        const SELF_MUT_IGNORE_SEL =
+            '[data-gb-inline-progress="1"], .gb-path-reveal-toast, #gfix-folders-sec, #gfix-usage-bar, #gfix-dial-wrap, #gfix-done-toast, #gfix-float-collapse, #gfix-composer-clear-stack, #gfix-search-pop, #gfix-settings-pop, #gfix-export-pop, #gfix-folder-pop, #gfix-more-popover, #gfix-dial-preview';
         mainMutationObserver = new MutationObserver((mutations) => {
-            const allGbNoise =
+            const allNoise =
                 mutations.length > 0 &&
                 mutations.every((m) => {
                     const t = m.target && m.target.nodeType === 1 ? m.target : m.target?.parentElement;
-                    return Boolean(t && t.closest?.('[data-gb-inline-progress="1"], .gb-path-reveal-toast'));
+                    return Boolean(t && t.closest?.(SELF_MUT_IGNORE_SEL));
                 });
-            if (allGbNoise) return;
+            if (allNoise) return;
             scheduleUI();
         });
         observedBodyEl = document.body;
@@ -6759,27 +6773,29 @@ html.gfix-in-chat div[data-chat-composer-dock]:not([data-gb-padded="1"]) {
         if (otherMenu) {
             Array.from(otherMenu.children).forEach((child) => {
                 if (nativeMoreBtn && child.contains(nativeMoreBtn)) {
-                    child.setAttribute('data-gfix-native-more-wrap', '1');
-                } else {
+                    if (child.getAttribute('data-gfix-native-more-wrap') !== '1') {
+                        child.setAttribute('data-gfix-native-more-wrap', '1');
+                    }
+                } else if (child.getAttribute('data-gfix-archived-nav') !== '1') {
                     child.setAttribute('data-gfix-archived-nav', '1');
                 }
             });
-            otherMenu.style.margin = '0';
-            otherMenu.style.padding = '0';
-            otherMenu.style.minHeight = '0';
+            if (otherMenu.style.margin !== '0px') otherMenu.style.margin = '0';
+            if (otherMenu.style.padding !== '0px') otherMenu.style.padding = '0';
+            if (otherMenu.style.minHeight !== '0px') otherMenu.style.minHeight = '0';
         } else {
             const selectors = ['a[href*="/library"]', 'a[href*="/scheduled"]', 'a[href*="/students"]', 'a[href*="/images"]', 'a[href*="/imagine"]', 'a[href*="/my-stuff"]'];
             for (const sel of selectors) {
                 const a = sideNav.querySelector(sel);
-                if (a && a.parentElement && a.parentElement !== sideNav) {
+                if (a && a.parentElement && a.parentElement !== sideNav && a.parentElement.getAttribute('data-gfix-archived-nav') !== '1') {
                     a.parentElement.setAttribute('data-gfix-archived-nav', '1');
                 }
             }
             const imgEntry = findSideNavImagesEntry(sideNav);
-            if (imgEntry && imgEntry.parentElement && imgEntry.parentElement !== sideNav) {
+            if (imgEntry && imgEntry.parentElement && imgEntry.parentElement !== sideNav && imgEntry.parentElement.getAttribute('data-gfix-archived-nav') !== '1') {
                 imgEntry.parentElement.setAttribute('data-gfix-archived-nav', '1');
             }
-            if (nativeMoreBtn && nativeMoreBtn.parentElement && nativeMoreBtn.parentElement !== sideNav) {
+            if (nativeMoreBtn && nativeMoreBtn.parentElement && nativeMoreBtn.parentElement !== sideNav && nativeMoreBtn.parentElement.getAttribute('data-gfix-native-more-wrap') !== '1') {
                 nativeMoreBtn.parentElement.setAttribute('data-gfix-native-more-wrap', '1');
             }
         }
@@ -6794,7 +6810,9 @@ html.gfix-in-chat div[data-chat-composer-dock]:not([data-gb-padded="1"]) {
                 }
                 wrap = p;
             }
-            if (wrap) wrap.setAttribute('data-gfix-archived-nav', '1');
+            if (wrap && wrap.getAttribute('data-gfix-archived-nav') !== '1') {
+                wrap.setAttribute('data-gfix-archived-nav', '1');
+            }
         }
     }
     function toggleMorePopover() {
@@ -9400,6 +9418,15 @@ function initTurnNavigator() {
     let draggedFolderId = '';
     let foldersInitialized = false;
     let lastFoldersRenderSig = '';
+    let lastMetaSyncTs = 0;
+    let folderPointerDown = false;
+    let pendingFoldersRender = false;
+    function normalizeChatUrlPath(urlOrPath, chatId) {
+        const raw = String(urlOrPath || '').trim();
+        const m = raw.match(/(\/u\/\d+)?\/app\/[a-zA-Z0-9_-]{6,}/i);
+        if (m) return m[0];
+        return chatId ? `/app/${chatId}` : raw;
+    }
     function extractChatIdFromUrl(urlOrPath) {
         const m = String(urlOrPath || '').match(/\/(?:u\/\d+\/)?app\/([a-zA-Z0-9_-]{6,})/i);
         return m ? m[1] : '';
@@ -9456,33 +9483,42 @@ function initTurnNavigator() {
     }
     function syncChatMetaFromSidebar(sideNav) {
         if (!sideNav) return;
-        const store = loadFolderStore();
-        let dirty = false;
         const now = Date.now();
+        if (now - lastMetaSyncTs < 1200) return;
+        lastMetaSyncTs = now;
+        const store = loadFolderStore();
+        const filedSet = getAllFiledChatIds(store);
+        if (filedSet.size === 0) return;
+        let dirty = false;
+        const seenIds = new Set();
         sideNav.querySelectorAll('a[href*="/app/"]').forEach((a) => {
             if (a.closest('#gfix-folders-sec')) return;
             const href = a.getAttribute('href') || '';
             const chatId = extractChatIdFromUrl(href);
-            if (!chatId) return;
+            if (!chatId || !filedSet.has(chatId) || seenIds.has(chatId)) return;
+            seenIds.add(chatId);
             const title = (a.textContent || '').replace(/\s+/g, ' ').trim();
             if (!title) return;
+            const normUrl = normalizeChatUrlPath(href, chatId);
             const prev = store.chatMeta[chatId];
-            if (!prev || prev.title !== title || prev.url !== href) {
-                store.chatMeta[chatId] = { title, url: href, updatedAt: now };
+            const prevUrl = prev ? normalizeChatUrlPath(prev.url, chatId) : '';
+            if (!prev || prev.title !== title || prevUrl !== normUrl) {
+                store.chatMeta[chatId] = { title, url: normUrl, updatedAt: now };
                 dirty = true;
             }
         });
         const cur = getActiveChatPayload();
-        if (cur && cur.title && cur.title !== 'Gemini Chat') {
+        if (cur && filedSet.has(cur.chatId) && !seenIds.has(cur.chatId) && cur.title && cur.title !== 'Gemini Chat') {
+            const normUrl = normalizeChatUrlPath(cur.url, cur.chatId);
             const prev = store.chatMeta[cur.chatId];
-            if (!prev || prev.title !== cur.title) {
-                store.chatMeta[cur.chatId] = { title: cur.title, url: cur.url, updatedAt: now };
+            const prevUrl = prev ? normalizeChatUrlPath(prev.url, cur.chatId) : '';
+            if (!prev || prev.title !== cur.title || prevUrl !== normUrl) {
+                store.chatMeta[cur.chatId] = { title: cur.title, url: normUrl, updatedAt: now };
                 dirty = true;
             }
         }
         if (dirty) {
             GM_setValue(FOLDERS_KEY, store);
-            lastFoldersRenderSig = '';
         }
     }
     function addChatToFolder(folderId, payload) {
@@ -9796,6 +9832,11 @@ function initTurnNavigator() {
     }
     function renderSidebarFolders(force = false) {
         if (!foldersSecEl) return;
+        if (folderPointerDown && !force) {
+            pendingFoldersRender = true;
+            return;
+        }
+        pendingFoldersRender = false;
         const store = loadFolderStore();
         const curChatId = extractChatIdFromUrl(location.pathname);
         const sig = JSON.stringify({
@@ -10029,6 +10070,19 @@ function initTurnNavigator() {
         if (foldersInitialized) return;
         foldersInitialized = true;
         foldersSecEl = el('div', { id: 'gfix-folders-sec' });
+        foldersSecEl.addEventListener('pointerdown', () => {
+            folderPointerDown = true;
+        }, true);
+        const releaseFolderPointer = () => {
+            if (!folderPointerDown) return;
+            folderPointerDown = false;
+            if (pendingFoldersRender) {
+                pendingFoldersRender = false;
+                setTimeout(() => renderSidebarFolders(false), 30);
+            }
+        };
+        window.addEventListener('pointerup', releaseFolderPointer, true);
+        window.addEventListener('pointercancel', releaseFolderPointer, true);
         folderPopEl = el('div', { id: 'gfix-folder-pop' });
         document.body.appendChild(folderPopEl);
         hoverFileBtnEl = el(
@@ -10120,9 +10174,9 @@ function initTurnNavigator() {
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') closeFolderPop();
         });
-        GM_addValueChangeListener(FOLDERS_KEY, () => {
-            lastFoldersRenderSig = '';
-            renderSidebarFolders(true);
+        GM_addValueChangeListener(FOLDERS_KEY, (_name, _oldVal, _newVal, remote) => {
+            if (remote === false) return;
+            renderSidebarFolders(false);
             applyNativeChatFolderFilter();
         });
         GM_addValueChangeListener(SHOW_TOPRIGHT_KEY, () => {
