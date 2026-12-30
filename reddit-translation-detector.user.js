@@ -1,21 +1,26 @@
 // ==UserScript==
 // @name         Reddit Chinese Translation Detector
+// @name:zh-CN   Reddit 官方中文翻译自动检测与跳转
+// @namespace    https://greasyfork.org/users/100108
 // @version      1.7
-// @description  fork from https://greasyfork.org/zh-CN/scripts/543406-reddit-chinese-translation-detector
+// @description  Detects official Simplified Chinese translations (tl=zh-hans) on Reddit post pages and redirects automatically, with SPA navigation and session caching. Fork of Stray Birds' script (GF #543406).
+// @description:zh-CN  自动检测 Reddit 帖子页是否存在官方简体中文翻译 (tl=zh-hans) 并自动跳转，支持 SPA 路由监听与会话缓存去重。基于 Stray Birds 原作 (GF #543406) 修改。
 // @author       unfly
 // @match        https://www.reddit.com/*
 // @exclude      https://www.reddit.com/login*
 // @exclude      https://www.reddit.com/register*
+// @icon         https://www.google.com/s2/favicons?sz=64&domain=reddit.com
+// @homepageURL  https://github.com/unfly93/unfly-userscripts
+// @supportURL   https://github.com/unfly93/unfly-userscripts/issues
+// @run-at       document-end
 // @grant        GM_xmlhttpRequest
 // @connect      www.reddit.com
 // @license      MIT
-// @homepage     https://greasyfork.org/zh-CN/scripts/594736-reddit-chinese-translation-detector
-// @supportURL   https://github.com/unfly93/unfly-userscripts/issues
-// @run-at       document-end
-// @namespace    https://greasyfork.org/users/100108
-// @downloadURL  https://update.greasyfork.org/scripts/594736/Reddit%20Chinese%20Translation%20Detector.user.js
-// @updateURL    https://update.greasyfork.org/scripts/594736/Reddit%20Chinese%20Translation%20Detector.meta.js
 // ==/UserScript==
+//
+// Copyright (c) Stray Birds (original script: https://greasyfork.org/scripts/543406)
+// Modified by unfly (https://github.com/unfly93/unfly-userscripts)
+// Licensed under the MIT License (see LICENSES/MIT.txt).
 
 (function() {
     'use strict';

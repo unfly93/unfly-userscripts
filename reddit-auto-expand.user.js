@@ -1,18 +1,25 @@
 // ==UserScript==
 // @name         Reddit Auto Expand All
-// @namespace    https://greasyfork.org/users/reddit-auto-expand
+// @name:zh-CN   Reddit 帖子与评论自动全部展开
+// @namespace    https://greasyfork.org/users/100108
 // @version      6.4
-// @description  fork from https://greasyfork.org/zh-CN/scripts/571030-reddit-auto-expand-all-v6-mobile-desktop
+// @description  Automatically expands collapsed comments, "Read more" sections, and Shadow DOM "View more" buttons on Reddit post pages (desktop & mobile). Fork of Mei In's script (GF #571030).
+// @description:zh-CN  自动展开 Reddit 帖子页内的折叠评论、「阅读更多」长文以及 Shadow DOM 中的「查看更多」按钮（兼容桌面与移动版）。基于 Mei In 原作 (GF #571030) 修改。
 // @author       unfly
 // @match        https://www.reddit.com/*
 // @match        https://new.reddit.com/*
 // @match        https://sh.reddit.com/*
-// @grant        GM_addStyle
-// @run-at       document-start
-// @license      MIT
-// @homepage     https://greasyfork.org/zh-CN/scripts/611969-reddit-auto-expand-all
+// @icon         https://www.google.com/s2/favicons?sz=64&domain=reddit.com
+// @homepageURL  https://github.com/unfly93/unfly-userscripts
 // @supportURL   https://github.com/unfly93/unfly-userscripts/issues
+// @run-at       document-start
+// @grant        GM_addStyle
+// @license      MIT
 // ==/UserScript==
+//
+// Copyright (c) Mei In (original script: https://greasyfork.org/scripts/571030)
+// Modified by unfly (https://github.com/unfly93/unfly-userscripts)
+// Licensed under the MIT License (see LICENSES/MIT.txt).
 
 (function () {
     'use strict';

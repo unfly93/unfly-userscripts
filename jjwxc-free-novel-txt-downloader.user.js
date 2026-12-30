@@ -1,21 +1,26 @@
 // ==UserScript==
-// @name         晋江免费小说 TXT 下载器 (轻量版·不支持VIP)
-// @namespace    https://github.com/unfly93
+// @name         JJWXC Free Novel TXT Downloader (Lite, No VIP)
+// @name:zh-CN   晋江免费小说 TXT 下载器 (轻量版·不支持VIP)
+// @namespace    https://greasyfork.org/users/100108
 // @version      1.3.2
-// @description  轻量抓取晋江免费/公众章节并导出为干净排版的 UTF-8 TXT（Fork 自 Greasy Fork 596163，已获作者同意，不支持 VIP 章节）
-// @license      MIT
+// @description  Lightweight exporter for JJWXC free/public chapters as clean UTF-8 TXT (optional author notes, no VIP chapters). Fork of humanalergy's script (GF #596163, published under MIT with author permission).
+// @description:zh-CN  轻量抓取晋江免费/公众章节并导出为干净排版的 UTF-8 TXT（可选作者有话说，不支持 VIP 章节）。基于 humanalergy 原作 (GF #596163) 修改，已获作者同意按 MIT 发布。
 // @author       unfly
 // @match        *://www.jjwxc.net/onebook.php?novelid=*
 // @match        *://my.jjwxc.net/onebook.php?novelid=*
+// @icon         https://www.google.com/s2/favicons?sz=64&domain=jjwxc.net
 // @homepageURL  https://github.com/unfly93/unfly-userscripts
 // @supportURL   https://github.com/unfly93/unfly-userscripts/issues
-// @downloadURL  https://raw.githubusercontent.com/unfly93/unfly-userscripts/refs/heads/main/jjwxc-free-novel-txt-downloader.user.js
-// @updateURL    https://raw.githubusercontent.com/unfly93/unfly-userscripts/refs/heads/main/jjwxc-free-novel-txt-downloader.user.js
+// @run-at       document-idle
 // @grant        GM_xmlhttpRequest
 // @connect      www.jjwxc.net
 // @connect      my.jjwxc.net
-// @run-at       document-idle
+// @license      MIT
 // ==/UserScript==
+//
+// Copyright (c) humanalergy (original script: https://greasyfork.org/scripts/596163)
+// Modified by unfly (https://github.com/unfly93/unfly-userscripts)
+// Published under the MIT License with original author permission (see LICENSES/MIT.txt).
 
 (function () {
     'use strict';

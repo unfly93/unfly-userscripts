@@ -1,0 +1,21 @@
+Multi-License Collection Notice
+===============================
+
+This repository (`unfly-userscripts`) contains multiple independent userscripts,
+each licensed individually rather than under a single blanket license.
+
+- Please refer to each script's `// @license` metadata header for the exact
+  SPDX license that applies to that file.
+- Full license texts are stored in the `LICENSES/` directory:
+  - `LICENSES/MIT.txt` — MIT License
+  - `LICENSES/GPL-3.0-or-later.txt` — GNU General Public License v3.0 or later
+- Forked scripts retain the original authors' copyright notices and upstream
+  attributions in their file headers and accompanying documentation.
+
+Summary
+-------
+- `Gemini-UI-Enhancer.user.js`: `GPL-3.0-or-later`
+- `pixiv-novel-series-downloader.user.js`: `MIT` (fork of GF #448366 by DreamNya)
+- `reddit-translation-detector.user.js`: `MIT` (fork of GF #543406 by Stray Birds)
+- `reddit-auto-expand.user.js`: `MIT` (fork of GF #571030 by Mei In)
+- `jjwxc-free-novel-txt-downloader.user.js`: `MIT` (fork of GF #596163 by humanalergy, published under MIT with original author permission)

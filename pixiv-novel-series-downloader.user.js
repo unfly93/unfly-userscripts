@@ -1,17 +1,25 @@
 // ==UserScript==
 // @name         One-click download of Pixiv series novels
+// @name:zh-CN   Pixiv 系列小说一键打包下载（TXT）
+// @namespace    https://greasyfork.org/users/100108
 // @version      1.5
-// @description  fork form https://greasyfork.org/ja/scripts/448366-pixiv系列小说自动爬虫
+// @description  Batch-downloads all accessible chapters of a Pixiv novel series as a single UTF-8 TXT file with normal, reverse, or auto-sorted order. Fork of DreamNya's script (GF #448366).
+// @description:zh-CN  一键并发抓取 Pixiv 系列小说全部可访问章节并导出为 UTF-8 TXT，支持正序、倒序与按章节编号自动排序。基于 DreamNya 原作 (GF #448366) 修改。
 // @author       unfly
 // @match        https://www.pixiv.net/novel/series/*
+// @icon         https://www.google.com/s2/favicons?sz=64&domain=pixiv.net
+// @homepageURL  https://github.com/unfly93/unfly-userscripts
+// @supportURL   https://github.com/unfly93/unfly-userscripts/issues
+// @run-at       document-idle
 // @grant        GM_xmlhttpRequest
 // @grant        GM_download
 // @connect      pixiv.net
 // @license      MIT
-// @homepage     https://greasyfork.org/zh-CN/scripts/594737-one-click-download-of-pixiv-series-novels
-// @supportURL   https://github.com/unfly93/unfly-userscripts/issues
-// @namespace    https://greasyfork.org/users/100108
 // ==/UserScript==
+//
+// Copyright (c) DreamNya (original script: https://greasyfork.org/scripts/448366)
+// Modified by unfly (https://github.com/unfly93/unfly-userscripts)
+// Licensed under the MIT License (see LICENSES/MIT.txt).
 
 // ===== 配置 =====
 const CONCURRENCY = 3
