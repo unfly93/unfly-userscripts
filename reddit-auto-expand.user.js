@@ -1,10 +1,10 @@
 // ==UserScript==
-// @name         Reddit Auto Expand All
-// @name:zh-CN   Reddit 帖子与评论自动全部展开
+// @name         Reddit 帖子与评论自动全部展开
+// @name:en      Reddit Auto Expand All
 // @namespace    https://greasyfork.org/users/100108
-// @version      6.4
-// @description  Automatically expands collapsed comments, "Read more" sections, and Shadow DOM "View more" buttons on Reddit post pages (desktop & mobile). Fork of Mei In's script (GF #571030).
-// @description:zh-CN  自动展开 Reddit 帖子页内的折叠评论、「阅读更多」长文以及 Shadow DOM 中的「查看更多」按钮（兼容桌面与移动版）。基于 Mei In 原作 (GF #571030) 修改。
+// @version      6.4.1
+// @description  自动展开 Reddit 帖子页内的折叠评论、「阅读更多」长文以及 Shadow DOM 中的「查看更多」按钮（兼容桌面与移动版）。基于 Mei In 原作 (GF #571030) 修改。
+// @description:en  Automatically expands collapsed comments, "Read more" sections, and Shadow DOM "View more" buttons on Reddit post pages (desktop & mobile). Fork of Mei In's script (GF #571030).
 // @author       unfly
 // @match        https://www.reddit.com/*
 // @match        https://new.reddit.com/*

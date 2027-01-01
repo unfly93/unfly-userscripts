@@ -1,10 +1,10 @@
 // ==UserScript==
-// @name         One-click download of Pixiv series novels
-// @name:zh-CN   Pixiv 系列小说一键打包下载（TXT）
+// @name         Pixiv 系列小说一键打包下载（TXT）
+// @name:en      One-click download of Pixiv series novels
 // @namespace    https://greasyfork.org/users/100108
-// @version      1.7
-// @description  Batch-downloads all accessible chapters of a Pixiv novel series as a single UTF-8 TXT file with normal, reverse, or auto-sorted order. Supports SPA navigation, batch slicing with per-series progress memory, optional illustration download, configurable concurrency, HTTP 429 cooldown/slowdown toggles, and draggable panel. Fork of DreamNya's script (GF #448366).
-// @description:zh-CN  一键并发抓取 Pixiv 系列小说可访问章节并导出为 UTF-8 TXT，支持正序/倒序/按章号排序（含中文数字及前中后篇）、SPA 路由识别、分批下载与按系列记忆进度、可选插图同步下载与标记保留、并发数与 HTTP 429 冷却重试/自动降速开关、不可访问章节提示及可拖拽记忆面板。基于 DreamNya 原作 (GF #448366) 修改。
+// @version      1.7.1
+// @description  一键并发抓取 Pixiv 系列小说可访问章节并导出为 UTF-8 TXT，支持正序/倒序/按章号排序（含中文数字及前中后篇）、SPA 路由识别、分批下载与按系列记忆进度、可选插图同步下载与标记保留、并发数与 HTTP 429 冷却重试/自动降速开关、不可访问章节提示及可拖拽记忆面板。基于 DreamNya 原作 (GF #448366) 修改。
+// @description:en  Batch-downloads all accessible chapters of a Pixiv novel series as a single UTF-8 TXT file with normal, reverse, or auto-sorted order. Supports SPA navigation, batch slicing with per-series progress memory, optional illustration download, configurable concurrency, HTTP 429 cooldown/slowdown toggles, and draggable panel. Fork of DreamNya's script (GF #448366).
 // @author       unfly
 // @match        https://www.pixiv.net/*
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=pixiv.net
